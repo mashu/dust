@@ -178,8 +178,11 @@ impl SyncFailed {
         match self {
             Self::Remote(err) => format!("Sync stopped: {}.", err.why()),
             Self::Store(why) => format!("Sync stopped: {why}."),
-            Self::Gone => "The synced copy is gone from your Google Drive, so sync is off here. Turn it on again to sync anew.".into(),
-            Self::Replaced => "Sync was begun anew from another device, with another key, so it is off here. Turn it on again with the passphrase chosen there.".into(),
+            // Either may be another Google account's drive, signed in to
+            // in place of the one sync was turned on with: nothing kept
+            // here says whose drive it was.
+            Self::Gone => "No synced copy was found in this Google Drive, so sync is off here: it was deleted, or you signed in with a different Google account than the one sync was turned on with. Turn it on again, signed in with that account, to sync.".into(),
+            Self::Replaced => "This Google Drive holds a sync with another key, so sync is off here: it was begun anew from another device, or you signed in with a different Google account. Turn it on again with the passphrase chosen for it.".into(),
             Self::NoKey => "The key for sync kept here could not be read, so sync is off here. Turn it on again with your passphrase.".into(),
         }
     }
@@ -921,6 +924,10 @@ async fn sync_settings(
     let mut own: Vec<&RemoteFile> = Vec::new();
     let mut others: Vec<StampedSettings> = Vec::new();
     let mut held: Option<StampedSettings> = None;
+    // One gone from the drive is forgotten with it.
+    state
+        .settings_unopened
+        .retain(|id| files.iter().any(|file| &file.id == id));
     for file in files
         .iter()
         .filter(|file| file.name.starts_with(SETTINGS_PREFIX))
@@ -931,9 +938,14 @@ async fn sync_settings(
             Err(err) => return Err(err.into()),
         };
         let Some(raw) = keys.open(&file.name, &sealed) else {
-            synced.unreadable += 1;
+            // Told of once, and tried again each time: its device may
+            // write it anew, as a pack is never written.
+            if state.settings_unopened.insert(file.id.clone()) {
+                synced.unreadable += 1;
+            }
             continue;
         };
+        state.settings_unopened.remove(&file.id);
         // Sealed with this key, but none this build reads: a later one's.
         let Some(read) = SettingsFile::read(&raw) else {
             synced.later += 1;

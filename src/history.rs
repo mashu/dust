@@ -19,9 +19,7 @@ use cw_core::SessionResult;
 use dioxus::core::{Runtime, ScopeId};
 
 use crate::persist::SessionKey;
-use crate::persist::record::{
-    HistoryLoad, Pending, Record, RecordId, Unreadable, records_for_blob,
-};
+use crate::persist::record::{HistoryLoad, Pending, Record, RecordId, Unreadable};
 
 /// The history, oldest first, each session beside its record.
 ///
@@ -248,10 +246,14 @@ impl Deref for StoredHistory {
 
 /// A history of `sessions`, oldest first, each under the record a move from
 /// a history kept whole gives it: how a test sets one up.
+#[cfg(test)]
 impl From<Vec<SessionResult>> for StoredHistory {
     fn from(sessions: Vec<SessionResult>) -> Self {
         let mut history = Self::default();
-        for (record, session) in records_for_blob(&sessions).into_iter().zip(sessions) {
+        for (record, session) in crate::persist::record::records_for_blob(&sessions)
+            .into_iter()
+            .zip(sessions)
+        {
             history.insert(record.id, session);
         }
         history
@@ -359,6 +361,8 @@ mod tests {
     use std::rc::Rc;
 
     use dioxus::prelude::*;
+
+    use crate::persist::record::records_for_blob;
 
     use super::*;
     use crate::persist::record::{Record, done};

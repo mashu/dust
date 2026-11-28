@@ -1848,10 +1848,12 @@ impl SessionResult {
 /// a year ahead would squeeze every real session into the left of the
 /// Scores timeline, and sit on the calendar on a day still to come. So each
 /// is taken as finished just after the latest session that was not, on that
-/// session's day, in the order they were stamped. The order of the history
-/// is left as it was, so whatever goes by the order alone reads it the same
-/// settled or not; and once the clock passes a session's stamp, it reads as
-/// stamped again.
+/// session's day, in the order they were stamped. The history comes back
+/// in the order of its stamps as settled: one kept in the order of its
+/// stamps, as the app keeps it, has those stamped ahead last already and
+/// keeps its order, so whatever goes by the order alone reads it the same
+/// settled or not; one that was not is put in order. Once the clock passes
+/// a session's stamp, it reads as stamped again.
 ///
 /// It goes by a clock that may itself be wrong: set behind, every session
 /// since would read as stamped ahead. So it is for showing only, never for

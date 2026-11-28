@@ -1005,6 +1005,39 @@ fn a_damaged_pack_is_passed_over() {
     assert_eq!(computer.sync(&remote, 130).expect("synced").unreadable, 0);
 }
 
+/// A settings file that will not open is told of once, as a damaged pack
+/// is, and tried again at every sync all the same: one its device has since
+/// written anew is read. It was counted at every sync for as long as it
+/// lay there, so the card said a file could not be read for good.
+#[test]
+fn a_settings_file_that_will_not_open_is_told_of_once() {
+    let remote = MemoryRemote::default();
+    let mut phone = Device::keeping(&sessions(&[1]));
+    phone.turn_on(&remote, "passphrase").expect("on");
+    phone.sync(&remote, 100).expect("synced");
+    let theirs = remote
+        .names()
+        .into_iter()
+        .find(|name| name.starts_with("dust-s-"))
+        .expect("the phone's settings");
+    remote.spoil(&theirs);
+
+    let mut computer = Device::keeping(&[]);
+    computer.turn_on(&remote, "passphrase").expect("on");
+    assert_eq!(computer.sync(&remote, 110).expect("synced").unreadable, 1);
+    assert_eq!(
+        computer.sync(&remote, 120).expect("synced").unreadable,
+        0,
+        "told once"
+    );
+    // The phone writes its file anew over the damage: read here again,
+    // and one damaged afresh is told of afresh.
+    phone.sync(&remote, 130).expect("synced");
+    assert_eq!(computer.sync(&remote, 140).expect("synced").unreadable, 0);
+    remote.spoil(&theirs);
+    assert_eq!(computer.sync(&remote, 150).expect("synced").unreadable, 1);
+}
+
 /// Store `sessions` in `store` as a restore stores a backup's: each named
 /// where it finished, as a session from elsewhere ([`RecordId::placed`]).
 fn restore(store: &MemoryStore, sessions: &[SessionResult]) {

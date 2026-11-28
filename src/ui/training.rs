@@ -458,7 +458,12 @@ fn AnswerBox(
             // them out of the box.
             onkeydown: move |e| {
                 if !live {
-                    e.prevent_default();
+                    // Typing is turned away; a key that types nothing is
+                    // the page's as ever, so the keyboard can still leave
+                    // the box for the buttons.
+                    if !types_nothing(&e) {
+                        e.prevent_default();
+                    }
                     return;
                 }
                 // An input method composing a character has its own Enter,
@@ -481,6 +486,31 @@ fn AnswerBox(
             },
         }
     }
+}
+
+/// Whether a key pressed in a box types nothing into it: Tab and Escape, a
+/// function key, and any key with Ctrl, Alt or the system's own key held, a
+/// shortcut of the browser's or the system's.
+fn types_nothing(e: &KeyboardEvent) -> bool {
+    let shortcut = Modifiers::CONTROL | Modifiers::ALT | Modifiers::META;
+    e.modifiers().intersects(shortcut)
+        || matches!(
+            e.key(),
+            Key::Tab
+                | Key::Escape
+                | Key::F1
+                | Key::F2
+                | Key::F3
+                | Key::F4
+                | Key::F5
+                | Key::F6
+                | Key::F7
+                | Key::F8
+                | Key::F9
+                | Key::F10
+                | Key::F11
+                | Key::F12
+        )
 }
 
 /// A key on the keypad.

@@ -192,6 +192,11 @@ pub(super) struct HistoryFiles {
     /// read ([`Self::meanwhile()`]).
     #[cfg(test)]
     elsewhere: RefCell<Option<Box<dyn FnMut() + Send>>>,
+    /// What another copy of the app does while this one makes a change of
+    /// its own, for a test to set: done once, as the change starts
+    /// ([`Self::meanwhile_writing()`]).
+    #[cfg(test)]
+    elsewhere_writing: RefCell<Option<Box<dyn FnMut() + Send>>>,
 }
 
 /// Whether the history changed since this copy last looked, here or in the
@@ -216,6 +221,18 @@ struct Stamps {
     tombstones: Option<SystemTime>,
     legacy: Option<Fingerprint>,
 }
+
+/// The folders as a change of this copy's own found them, just before it
+/// was made ([`Watch::before`]).
+struct Before {
+    stamps: Stamps,
+    /// Every file in them by name: none where a folder could not be read.
+    names: Option<Names>,
+}
+
+/// Every file in the history's folders, by folder and name, but for the
+/// temporary files of writes still running ([`Watch::names`]).
+type Names = BTreeSet<(&'static str, OsString)>;
 
 /// What each record a later build packed holds, by its id, as it was
 /// written: what a listing of the history found in the packs
@@ -278,6 +295,8 @@ impl HistoryFiles {
             pack_records: RefCell::new(HashMap::new()),
             #[cfg(test)]
             elsewhere: RefCell::new(None),
+            #[cfg(test)]
+            elsewhere_writing: RefCell::new(None),
         }
     }
 
@@ -556,6 +575,16 @@ impl HistoryFiles {
         }
     }
 
+    /// Let another copy do what a test has it do while this one makes a
+    /// change of its own, once, as the change starts: nothing, outside a
+    /// test.
+    fn meanwhile_writing(&self) {
+        #[cfg(test)]
+        if let Some(mut elsewhere) = self.elsewhere_writing.borrow_mut().take() {
+            elsewhere();
+        }
+    }
+
     /// Every record a later build packed together, and what each holds,
     /// as it was written. A line that does not read, or a pack cut short,
     /// gives up what it can, and a pack that cannot be opened, gone since
@@ -695,7 +724,16 @@ impl HistoryFiles {
             undone: change.unforget.iter().map(|id| id.name()).collect(),
         };
         let placed = (|| {
-            lock.try_lock().map_err(io::Error::other)?;
+            match lock.try_lock() {
+                Ok(()) => {}
+                // A volume that takes no lock, as some network shares do
+                // not: the change is made all the same, as the store's own
+                // locks let it be there, and one cut short goes untold.
+                Err(fs::TryLockError::Error(err)) => {
+                    eprintln!("{} cannot be locked: {err}", making.display());
+                }
+                Err(err @ fs::TryLockError::WouldBlock) => return Err(io::Error::other(err)),
+            }
             lock.write_all(&serde_json::to_vec(&journaled)?)?;
             flush(&lock)?;
             let path = self.dir.join(&name);
@@ -805,23 +843,72 @@ impl Watch {
         *self.seen() = None;
     }
 
+    /// The folders as they are now, for a change of this copy's own about
+    /// to be made ([`Self::made`]).
+    fn before(&self) -> Before {
+        Before {
+            stamps: self.stamps(),
+            names: self.names(),
+        }
+    }
+
     /// Note the folders as this copy's own change left them, `before` being
-    /// how they were just before it was made: what it did is no change for
-    /// it to take up. Where they had changed since it last looked, as
+    /// how they were just before it was made, and `own` the names of the
+    /// files it may have written or taken away: what it did is no change
+    /// for it to take up. Where they had changed since it last looked, as
     /// another copy changed them, nothing is noted, and what the other did
-    /// is taken up at the next look, with this change beside it.
+    /// is taken up at the next look, with this change beside it. Nor is
+    /// anything noted where a file this change did not name came or went
+    /// while it was made, or the folders could not be read to tell: another
+    /// copy's change, made meanwhile, that the folders' times alone cannot
+    /// tell from this one.
+    ///
+    /// The times are taken before the names are read: what another copy
+    /// writes after them shows in the times at the next look, and what it
+    /// wrote before them shows in the names.
     ///
     /// The folders are looked at before what was seen is taken: the app's
     /// own thread takes it to ask whether anything changed, and waits on
     /// no disk for it. Only the thread that reads and writes the files
     /// notes anything, so what was seen is as it was when they were looked
     /// at.
-    fn made(&self, before: Stamps) {
+    fn made(&self, before: &Before, own: &HashSet<String>) {
         let after = self.stamps();
+        let theirs = match (&before.names, self.names()) {
+            (Some(before), Some(after)) => before
+                .symmetric_difference(&after)
+                .any(|(_, name)| name.to_str().is_none_or(|name| !own.contains(name))),
+            _ => true,
+        };
+        if theirs {
+            return;
+        }
         let mut seen = self.seen();
-        if *seen == Some(before) {
+        if *seen == Some(before.stamps) {
             *seen = Some(after);
         }
+    }
+
+    /// Every file in the history's folders by name, a folder not there yet
+    /// holding none: nothing, where one could not be read. The temporary
+    /// files of writes still running are left out: each shows under its own
+    /// name once its write is done.
+    fn names(&self) -> Option<Names> {
+        let mut names = Names::new();
+        for folder in [RECORDS, PACKS, TOMBSTONES] {
+            let entries = match fs::read_dir(self.dir.join(folder)) {
+                Ok(entries) => entries,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            for entry in entries {
+                let name = entry.ok()?.file_name();
+                if !name.to_string_lossy().starts_with('.') {
+                    names.insert((folder, name));
+                }
+            }
+        }
+        Some(names)
     }
 
     fn seen(&self) -> std::sync::MutexGuard<'_, Option<Stamps>> {
@@ -1142,7 +1229,7 @@ impl Backend for Disk<'_> {
 
     /// Taken away as this copy's own change: none for it to take up.
     async fn unlink(&self, ids: &[RecordId]) {
-        let unlinking = self.0.watch.stamps();
+        let unlinking = self.0.watch.before();
         let records = self.0.records();
         let mut unlinked = false;
         for &id in ids {
@@ -1151,7 +1238,8 @@ impl Backend for Disk<'_> {
         if unlinked {
             let _ = sync_dir(&records);
         }
-        self.0.watch.made(unlinking);
+        let own = ids.iter().map(|&id| file_name(id)).collect();
+        self.0.watch.made(&unlinking, &own);
     }
 
     /// Step by step, each made durable before the next ([`make_steps`]); a
@@ -1175,7 +1263,8 @@ impl Backend for Disk<'_> {
         } else {
             None
         };
-        let before = files.watch.stamps();
+        let before = files.watch.before();
+        files.meanwhile_writing();
         let tombstones = writes.tombstones();
         let (placed, made) =
             make_steps(&files.folders(), &change.put, &tombstones, &change.unforget);
@@ -1184,7 +1273,13 @@ impl Backend for Disk<'_> {
         if let Some(journal) = journal {
             end_journal(journal, &files.dir);
         }
-        files.watch.made(before);
+        let own = (change.put.iter().map(|record| record.id))
+            .chain(placed.iter().flatten().copied())
+            .chain(change.forget.iter().map(|(id, _)| *id))
+            .chain(change.unforget.iter().copied())
+            .map(file_name)
+            .collect();
+        files.watch.made(&before, &own);
         if made.is_ok()
             && let Laid::Over { next, .. } = laid
         {
@@ -1612,6 +1707,16 @@ mod tests {
                 self.0
                     .ask(move |files| *files.elsewhere.borrow_mut() = Some(elsewhere)),
             );
+        }
+
+        /// Have `elsewhere` done once, as the next change this copy makes
+        /// starts, as another copy of the app would do it meanwhile
+        /// ([`HistoryFiles::meanwhile_writing()`]).
+        fn meanwhile_writing(&self, elsewhere: impl FnMut() + Send + 'static) {
+            let elsewhere: Box<dyn FnMut() + Send> = Box::new(elsewhere);
+            wait(self.0.ask(move |files| {
+                *files.elsewhere_writing.borrow_mut() = Some(elsewhere);
+            }));
         }
     }
 
@@ -3454,6 +3559,32 @@ mod tests {
         assert!(files.changed(), "what was stored as it listed, to take up");
         assert_eq!(files.listing(), Some(named));
         assert!(!files.changed(), "taken up");
+    }
+
+    /// What another copy stores while this one makes a change of its own is
+    /// still to take up once the change is made. The folders were noted as
+    /// the change left them, what the other stored meanwhile among them, so
+    /// its session never showed here until the folders changed again.
+    #[test]
+    fn what_another_copy_stores_while_a_change_is_made_is_taken_up() {
+        let dir = TempDir::new("stored-as-written");
+        let (here, there) = (Files::at(&dir.0), Files::at(&dir.0));
+        here.load();
+        there.load();
+        let (ours, theirs) = (record(&finished(1_000)), record(&finished(2_000)));
+        let stored = put(std::slice::from_ref(&theirs));
+        here.meanwhile_writing(move || {
+            there.apply(&stored);
+        });
+        here.apply(&put(std::slice::from_ref(&ours)));
+        assert!(here.changed(), "theirs, stored as ours was, to take up");
+        assert_eq!(here.listing(), Some(vec![ours.id, theirs.id]));
+        assert!(!here.changed(), "taken up");
+
+        // A change nothing else was made beside is this copy's own.
+        let more = record(&finished(3_000));
+        here.apply(&put(std::slice::from_ref(&more)));
+        assert!(!here.changed(), "its own change, and nothing to take up");
     }
 
     /// A change another copy made is still to take up after a look that

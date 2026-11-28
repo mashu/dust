@@ -81,7 +81,7 @@ jobs:
       # for them (src/fake_page.mjs). Elsewhere they skip without it; here,
       # where CI is set, a missing Node fails them.
       - name: Install Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
 

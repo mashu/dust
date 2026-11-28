@@ -172,6 +172,12 @@ impl SyncState {
             last: self.last.max(theirs.last),
             read,
             later,
+            // Either's, until a sync finds one opens or is gone: told of
+            // once more at worst.
+            settings_unopened: (self.settings_unopened)
+                .union(&theirs.settings_unopened)
+                .cloned()
+                .collect(),
             drive,
             applied,
             unanswered,

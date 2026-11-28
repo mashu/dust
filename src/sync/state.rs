@@ -52,6 +52,11 @@ pub struct SyncState {
     /// later layout ([`super::pack::PACK_LAYOUT`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub later: BTreeMap<String, u32>,
+    /// The settings files that would not open, as the drive knows each:
+    /// told of once, as a damaged pack is, and tried again at every sync,
+    /// since a device writes its settings file over ([`super::run`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub settings_unopened: BTreeSet<String>,
     /// What those packs put together say.
     #[serde(default, with = "drive_state")]
     pub drive: DriveState,
