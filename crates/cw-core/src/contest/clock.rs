@@ -32,10 +32,6 @@ impl RunClock {
         }
     }
 
-    pub fn is_paused(&self) -> bool {
-        self.paused_since.is_some()
-    }
-
     /// Hold the clock from `at`, or from the latest time it was read at if
     /// that is later. Pausing a paused clock changes nothing.
     pub fn pause(&mut self, at: MonoMs) {
@@ -99,7 +95,6 @@ mod tests {
         assert_eq!(clock.elapsed_ms(MonoMs(1_000)), 0);
         assert_eq!(clock.elapsed_ms(MonoMs(5_000)), 4_000);
         clock.pause(MonoMs(5_000));
-        assert!(clock.is_paused());
         assert_eq!(clock.elapsed_ms(MonoMs(9_000)), 4_000, "it stands still");
         assert_eq!(clock.paused_ms(MonoMs(9_000)), 4_000);
         assert_eq!(
@@ -108,7 +103,6 @@ mod tests {
             "the pause going on is not over"
         );
         clock.resume(MonoMs(8_000));
-        assert!(!clock.is_paused());
         assert_eq!(clock.paused_ms(MonoMs(10_000)), 3_000);
         assert_eq!(clock.paused_before_ms(), 3_000);
         assert_eq!(clock.elapsed_ms(MonoMs(10_000)), 6_000);

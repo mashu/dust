@@ -83,6 +83,10 @@ pub struct DesktopStore {
     /// This copy's mark could not be written as it was last asked to be:
     /// what the marks it carries for held, it may hold none of.
     mark_failed: Cell<bool>,
+    /// The runs asked for whose file could not be read just then, by what
+    /// each counts: read as none, so what is counted on from one is not
+    /// stored ([`Store::save_auto_counters`]).
+    counters_unread: RefCell<Vec<String>>,
     /// The history by record, under `history/` ([`HistoryFiles`]), read and
     /// written on a thread of its own ([`HistoryJobs`]).
     history: HistoryJobs,
@@ -181,6 +185,7 @@ impl DesktopStore {
             taken: RefCell::new(Vec::new()),
             releasing: RefCell::new(Vec::new()),
             mark_failed: Cell::new(false),
+            counters_unread: RefCell::new(Vec::new()),
         }
     }
 
@@ -197,11 +202,18 @@ impl DesktopStore {
         write_whole(&self.root, name, bytes)
     }
 
-    /// Every counter stored that can be read, by what it counts.
-    fn load_all_counters(&self) -> Counters {
-        fs::read(self.root.join(COUNTERS))
-            .map(|raw| read_counters(&raw))
-            .unwrap_or_default()
+    /// Every counter stored that can be read, by what it counts: none
+    /// where there is no file of them yet, and nothing where the file is
+    /// there and could not be read just then.
+    fn load_all_counters(&self) -> Option<Counters> {
+        match fs::read(self.root.join(COUNTERS)) {
+            Ok(raw) => Some(read_counters(&raw)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Some(Counters::default()),
+            Err(err) => {
+                eprintln!("could not read the auto-level counters: {err}");
+                None
+            }
+        }
     }
 
     /// Change the stored counters, each as it is stored, read afresh just
@@ -506,21 +518,40 @@ impl Store for DesktopStore {
         std::mem::take(&mut self.set_aside.borrow_mut())
     }
 
+    /// A run that could not be read just then reads as none, and is noted
+    /// ([`Self::counters_unread`]): what is counted on from it is not
+    /// stored over the run as it is kept.
     fn load_auto_counters(&self, key: &CountersKey) -> AutoLevelCounters {
-        self.load_all_counters()
-            .get(key.as_str())
-            .copied()
-            .unwrap_or_default()
+        let read = self.load_all_counters();
+        let mut unread = self.counters_unread.borrow_mut();
+        unread.retain(|unread| unread != key.as_str());
+        match read {
+            Some(counters) => counters.get(key.as_str()).copied().unwrap_or_default(),
+            None => {
+                unread.push(key.as_str().to_string());
+                AutoLevelCounters::default()
+            }
+        }
     }
 
     fn every_auto_counter(&self) -> Vec<(CountersKey, AutoLevelCounters)> {
         self.load_all_counters()
+            .unwrap_or_default()
             .into_iter()
             .map(|(key, counters)| (CountersKey::named(key), counters))
             .collect()
     }
 
     fn save_auto_counters(&self, key: &CountersKey, counters: AutoLevelCounters) {
+        // Counted on from a run that could not be read, and so from none:
+        // the run as it is kept stays, one session short, rather than
+        // start over.
+        let mut unread = self.counters_unread.borrow_mut();
+        if let Some(at) = unread.iter().position(|unread| unread == key.as_str()) {
+            unread.swap_remove(at);
+            return;
+        }
+        drop(unread);
         let Ok(written) = serde_json::to_value(counters) else {
             return;
         };
@@ -733,9 +764,12 @@ impl Store for DesktopStore {
                 fs::create_dir_all(&self.sync_dir).map_err(|err| err.to_string())?;
                 write_private(&self.sync_dir, SYNC, state.as_bytes()).map_err(|err| err.to_string())
             }
+            // Gone from the folder for good, as what is written is there
+            // for good: it holds the key and what signs in.
             None => match fs::remove_file(&path) {
-                Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err.to_string()),
-                _ => Ok(()),
+                Ok(()) => sync_dir(&self.sync_dir).map_err(|err| err.to_string()),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(err) => Err(err.to_string()),
             },
         }
     }
@@ -1883,6 +1917,31 @@ pub(super) mod tests {
             AutoLevelCounters::default()
         );
         assert_eq!(first.load_auto_counters(&counted[1].0), counted[1].1);
+    }
+
+    /// A run whose file could not be read as a session ended stays as it
+    /// is kept, one session short. It read as none, and what was counted
+    /// on from none was stored over it, so the run started over.
+    #[test]
+    fn a_run_that_could_not_be_read_is_not_stored_over() {
+        let (dir, store) = store("counters-unread");
+        let counted = counted_at([3]);
+        let (key, run) = (&counted[0].0, counted[0].1);
+        store.save_auto_counters(key, run);
+        // Unreadable for one read: a folder stands where the file goes.
+        let (file, away) = (dir.0.join(COUNTERS), dir.0.join("counters-away"));
+        fs::rename(&file, &away).unwrap();
+        fs::create_dir(&file).unwrap();
+        let read = store.load_auto_counters(key);
+        assert_eq!(read, AutoLevelCounters::default(), "read as none");
+        fs::remove_dir(&file).unwrap();
+        fs::rename(&away, &file).unwrap();
+        let counted_on = AutoLevelCounters { above: 1, below: 0 };
+        store.save_auto_counters(key, counted_on);
+        assert_eq!(store.load_auto_counters(key), run, "the run as it was kept");
+        // Read since, it is counted on and stored as ever.
+        store.save_auto_counters(key, counted_on);
+        assert_eq!(store.load_auto_counters(key), counted_on);
     }
 
     /// What a later build added to a counter, or to a stored session,

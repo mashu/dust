@@ -25,7 +25,7 @@ mod merge;
 const STATE_LAYOUT: u32 = 1;
 
 /// What sync keeps on this device while it is on.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncState {
     pub dust_sync_state: u32,
@@ -37,6 +37,12 @@ pub struct SyncState {
     /// its place is a sync begun anew, which this key does not open.
     #[serde(default)]
     pub keyring: String,
+    /// Whose drive the keyring was found in, as the drive names the
+    /// account ([`super::remote::Remote::account`]): none before a sync
+    /// has asked, or where the drive does not say. A drive that names
+    /// another holds another account's files, and nothing of this sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// What the sign-in keeps to sign in again with no one asked, where it
     /// keeps anything: a refresh token, on a computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,6 +58,11 @@ pub struct SyncState {
     /// later layout ([`super::pack::PACK_LAYOUT`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub later: BTreeMap<String, u32>,
+    /// The settings files that would not open, as the drive knows each:
+    /// told of once, as a damaged pack is, and tried again at every sync,
+    /// since a device writes its settings file over ([`super::run`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub settings_unopened: BTreeSet<String>,
     /// What those packs put together say.
     #[serde(default, with = "drive_state")]
     pub drive: DriveState,
@@ -97,6 +108,34 @@ pub struct SyncState {
     /// notes outlasts this build's writes, as a record's keys do.
     #[serde(flatten)]
     pub unread: Map<String, Value>,
+}
+
+/// The key and what signs in are never shown, not even in a test's failure
+/// or a log: only whether each is held.
+impl std::fmt::Debug for SyncState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let held = |held: bool| if held { "(held)" } else { "(none)" };
+        f.debug_struct("SyncState")
+            .field("dust_sync_state", &self.dust_sync_state)
+            .field("device", &self.device)
+            .field("key", &held(!self.key.is_empty()))
+            .field("keyring", &self.keyring)
+            .field("account", &self.account)
+            .field("sign_in", &held(self.sign_in.is_some()))
+            .field("last", &self.last)
+            .field("read", &self.read)
+            .field("later", &self.later)
+            .field("settings_unopened", &self.settings_unopened)
+            .field("drive", &self.drive)
+            .field("applied", &self.applied)
+            .field("unanswered", &self.unanswered)
+            .field("revived", &self.revived)
+            .field("deletions_noted", &self.deletions_noted)
+            .field("settings", &self.settings)
+            .field("stamps", &self.stamps)
+            .field("unread", &self.unread)
+            .finish()
+    }
 }
 
 impl SyncState {
@@ -245,6 +284,38 @@ mod tests {
         RecordId {
             order: n * 1000,
             nonce: n,
+        }
+    }
+
+    /// Neither the key nor what signs in shows where the state is written
+    /// out for a failure or a log, nor a request's token or body. Each was
+    /// there in full.
+    #[test]
+    fn what_is_secret_is_never_shown() {
+        let state = SyncState::new(
+            "device".into(),
+            "5ec4e7c0de".into(),
+            "keyring".into(),
+            Some("refresh-70c3n".into()),
+        );
+        let shown = format!("{state:?}");
+        assert!(
+            shown.contains("device") && shown.contains("keyring"),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains("5ec4e7c0de") && !shown.contains("70c3n"),
+            "{shown}"
+        );
+
+        let request =
+            crate::sync::http::Request::new("POST", "https://example.org/token?code=c0d3")
+                .header("Authorization", "Bearer 4cc355")
+                .body(b"refresh_token=70c3n".to_vec());
+        let shown = format!("{request:?}");
+        assert!(shown.contains("example.org/token") && shown.contains("Authorization"));
+        for secret in ["c0d3", "4cc355", "70c3n"] {
+            assert!(!shown.contains(secret), "{shown}");
         }
     }
 

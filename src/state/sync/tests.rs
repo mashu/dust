@@ -13,7 +13,7 @@ use crate::persist::{Deleted, Lock};
 use crate::sync::drive::fake::FakeAuth;
 use crate::sync::pack::{Pack, pack_name, seal_pack};
 use crate::sync::remote::{MemoryRemote, RemoteFile};
-use crate::sync::run::{join, look, sync_once};
+use crate::sync::run::{SyncFailed, join, look, sync_once};
 use crate::sync::seal::{DataKey, Keys, Stretch};
 use crate::sync::settings::{SETTINGS_PREFIX, SettingsFile, StampedSettings};
 use crate::testing::{Harness, run};
@@ -995,7 +995,7 @@ fn sync_turned_off_forgets_what_it_kept() {
         harness.in_app(|| ctx.sync_now());
         harness.pump();
         assert!(
-            matches!(status(&harness), SyncStatus::Off { problem: Some(p) } if p.contains("gone"))
+            matches!(status(&harness), SyncStatus::Off { problem: Some(p) } if p == SyncFailed::Gone.told())
         );
         assert_eq!(*harness.store.sync.borrow(), None);
         assert!(!auth.signed_in.get());
@@ -1795,7 +1795,7 @@ fn a_sync_ended_here_clears_nothing_another_copy_kept() {
         harness.pump();
         assert_eq!(kept_device(&harness), theirs, "the other copy's");
         assert!(
-            matches!(&status(&harness), SyncStatus::Off { problem: Some(p) } if p.contains("gone")),
+            matches!(&status(&harness), SyncStatus::Off { problem: Some(p) } if *p == SyncFailed::Gone.told()),
             "{:?}",
             status(&harness)
         );

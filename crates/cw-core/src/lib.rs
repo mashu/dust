@@ -1,6 +1,6 @@
 //! Pure Morse group-training domain: Koch pools, Farnsworth timing, scoring, session machine.
 //!
-//! No React, no DOM, no audio backend. The app consumes [`PlaybackPlan`]s and
+//! No UI, no DOM, no audio backend. The app consumes [`PlaybackPlan`]s and
 //! drives a [`SessionMachine`]. What it uses is re-exported here; the modules
 //! themselves are private, so anything nobody uses shows up as dead code.
 
@@ -70,7 +70,7 @@ pub use contest::{
     ContestView, EntryField, Esm, ExchangeState, FAREWELLS, Fade, Field, Fields, Fill, Form,
     GREETING_HOUR, HeardQsos, HeardTurn, LogRow, MONITOR_LEVEL, MessagePart, Multiplier, MyStation,
     Odd, OddsCard, OpKey, PauseWhy, PerSide, Placed, Points, QsoCheck, QsoError, QsoRecord,
-    QsoState, QsoText, Rates, ReadField, Reading, RowStatus, RunClock, RunErrors, RunQso, RunStyle,
+    QsoState, QsoText, ReadField, Reading, RowStatus, RunClock, RunErrors, RunQso, RunStyle,
     RunSummary, SPRINT_SERIALS, STYLE_EVEN, ScoredQso, Scoring, Segment, Sender, SerialFit,
     SerialModel, ShownText, Side, Sides, StoredLog, Styles, Tally, TuCall, Turn, WPX_SERIALS,
     check_qso, contest_score, corner_shares, cut_power, cut_serial, cut_zone, esm, filter_capacity,
@@ -136,8 +136,8 @@ pub use stats::{
     MasteryStatus, MistakeStats, RECENT_TRIES, SamplingRow, SessionCopy, SessionHistoryRow,
     SessionRecognition, SessionUntimed, accuracy_chart, best_accuracy, character_diagnostics,
     group_length_forecast, history_order, history_row, mastered_count, mistake_stats,
-    overall_accuracy, practised_modes, sampling_rows, session_copy, session_history,
-    session_recognition, session_untimed, span_history, speed_forecast, speed_history,
+    overall_accuracy, practised_modes, sampling_rows, session_copy, session_recognition,
+    session_untimed, span_history, speed_forecast, speed_history,
 };
 pub use streak::{StreakState, StreakStatus, compute_streak_status};
 pub use timing::{

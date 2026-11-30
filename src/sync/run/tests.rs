@@ -1005,6 +1005,39 @@ fn a_damaged_pack_is_passed_over() {
     assert_eq!(computer.sync(&remote, 130).expect("synced").unreadable, 0);
 }
 
+/// A settings file that will not open is told of once, as a damaged pack
+/// is, and tried again at every sync all the same: one its device has since
+/// written anew is read. It was counted at every sync for as long as it
+/// lay there, so the card said a file could not be read for good.
+#[test]
+fn a_settings_file_that_will_not_open_is_told_of_once() {
+    let remote = MemoryRemote::default();
+    let mut phone = Device::keeping(&sessions(&[1]));
+    phone.turn_on(&remote, "passphrase").expect("on");
+    phone.sync(&remote, 100).expect("synced");
+    let theirs = remote
+        .names()
+        .into_iter()
+        .find(|name| name.starts_with("dust-s-"))
+        .expect("the phone's settings");
+    remote.spoil(&theirs);
+
+    let mut computer = Device::keeping(&[]);
+    computer.turn_on(&remote, "passphrase").expect("on");
+    assert_eq!(computer.sync(&remote, 110).expect("synced").unreadable, 1);
+    assert_eq!(
+        computer.sync(&remote, 120).expect("synced").unreadable,
+        0,
+        "told once"
+    );
+    // The phone writes its file anew over the damage: read here again,
+    // and one damaged afresh is told of afresh.
+    phone.sync(&remote, 130).expect("synced");
+    assert_eq!(computer.sync(&remote, 140).expect("synced").unreadable, 0);
+    remote.spoil(&theirs);
+    assert_eq!(computer.sync(&remote, 150).expect("synced").unreadable, 1);
+}
+
 /// Store `sessions` in `store` as a restore stores a backup's: each named
 /// where it finished, as a session from elsewhere ([`RecordId::placed`]).
 fn restore(store: &MemoryStore, sessions: &[SessionResult]) {
@@ -1849,4 +1882,58 @@ fn a_history_that_cannot_be_listed_is_not_synced() {
             .iter()
             .any(|name| name.starts_with("dust-p-"))
     );
+}
+
+/// A drive that says it is another account's than the one the keyring was
+/// found in leaves sync on, to sign in again with that account: it holds
+/// nothing of this sync, which is neither gone nor begun anew for it. The
+/// same account's drive with no keyring in it is the copy gone, as ever,
+/// and so is any drive that does not say whose it is. Signing in with
+/// another account, as a browser asks every hour, ended sync here.
+#[test]
+fn another_accounts_drive_leaves_sync_on() {
+    let named = |account: &str| {
+        let remote = MemoryRemote::default();
+        *remote.account.borrow_mut() = Some(account.into());
+        remote
+    };
+    let mine = named("mine");
+    let mut phone = Device::keeping(&sessions(&[1]));
+    phone.turn_on(&mine, "passphrase").expect("on");
+    phone.sync(&mine, 100).expect("synced");
+    assert_eq!(phone.state.account.as_deref(), Some("mine"));
+
+    // Another account's drive: empty, or with a sync of its own.
+    let theirs = named("theirs");
+    let failed = phone.sync(&theirs, 110).expect_err("not this sync's drive");
+    assert_eq!(failed, SyncFailed::OtherAccount);
+    assert!(!failed.ends_sync());
+    // A file first, so that its keyring is known by another id than this
+    // sync's, as any two files of a real drive are.
+    now(theirs.create("another-file", Vec::new())).expect("made");
+    let mut other = Device::keeping(&[]);
+    other.turn_on(&theirs, "another passphrase").expect("on");
+    assert_eq!(phone.sync(&theirs, 120), Err(SyncFailed::OtherAccount));
+    assert_eq!(
+        theirs.names(),
+        ["another-file", "dust-keyring"],
+        "nothing written there"
+    );
+    // Signed in with its own again, it syncs on.
+    phone.sync(&mine, 130).expect("synced");
+
+    // The same account's drive, the copy deleted from it: gone.
+    assert_eq!(phone.sync(&named("mine"), 140), Err(SyncFailed::Gone));
+    // A drive that does not say whose it is: gone, as before.
+    assert_eq!(
+        phone.sync(&MemoryRemote::default(), 150),
+        Err(SyncFailed::Gone)
+    );
+    // And a device that never learned whose its drive was.
+    let unnamed = MemoryRemote::default();
+    let mut tablet = Device::keeping(&[]);
+    tablet.turn_on(&unnamed, "passphrase").expect("on");
+    tablet.sync(&unnamed, 160).expect("synced");
+    assert_eq!(tablet.state.account, None);
+    assert_eq!(tablet.sync(&named("theirs"), 170), Err(SyncFailed::Gone));
 }

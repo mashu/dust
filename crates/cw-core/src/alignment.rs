@@ -296,7 +296,13 @@ pub(crate) fn speed_tally(
     received: &str,
     length_floor: Option<usize>,
 ) -> Option<CopyTally> {
-    let sent_chars: Vec<char> = sent.chars().map(|c| c.to_ascii_uppercase()).collect();
+    // Cut as the alignment cuts it ([`upper`]), so that what it says was
+    // lost counts back from the same end.
+    let sent_chars: Vec<char> = sent
+        .chars()
+        .take(SENT_MAX)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
     if sent_chars.is_empty() {
         return None;
     }

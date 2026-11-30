@@ -1035,6 +1035,11 @@ impl SessionTiming {
 /// character.
 const NO_ANSWERS_MS: f64 = 1_000.0;
 
+/// What a stored session with no average written reads as.
+fn no_answers_ms() -> f64 {
+    NO_ANSWERS_MS
+}
+
 /// The average of a session's answer times a character, its `groups` timed
 /// as `timings` say, as older builds show it
 /// ([`crate::SessionResult::avg_response_ms`]).
@@ -1465,6 +1470,8 @@ struct StoredSession {
     letter_accuracy: LettersRead,
     #[serde(default)]
     inserted: BTreeMap<char, u32>,
+    /// Nothing here reads it: a save with none is no session lost.
+    #[serde(default = "no_answers_ms")]
     avg_response_ms: f64,
     total_chars: u32,
     /// Worked out again as a session is read ([`SessionResult::points`]),
@@ -1848,10 +1855,12 @@ impl SessionResult {
 /// a year ahead would squeeze every real session into the left of the
 /// Scores timeline, and sit on the calendar on a day still to come. So each
 /// is taken as finished just after the latest session that was not, on that
-/// session's day, in the order they were stamped. The order of the history
-/// is left as it was, so whatever goes by the order alone reads it the same
-/// settled or not; and once the clock passes a session's stamp, it reads as
-/// stamped again.
+/// session's day, in the order they were stamped. The history comes back
+/// in the order of its stamps as settled: one kept in the order of its
+/// stamps, as the app keeps it, has those stamped ahead last already and
+/// keeps its order, so whatever goes by the order alone reads it the same
+/// settled or not; one that was not is put in order. Once the clock passes
+/// a session's stamp, it reads as stamped again.
 ///
 /// It goes by a clock that may itself be wrong: set behind, every session
 /// since would read as stamped ahead. So it is for showing only, never for
@@ -2080,8 +2089,15 @@ mod tests {
         assert_eq!(read.groups, today.groups);
         assert_eq!(read.points(), today.score);
         json.as_object_mut().expect("a session").remove("score");
-        let read: SessionResult = serde_json::from_value(json).expect("no score reads");
+        let read: SessionResult = serde_json::from_value(json.clone()).expect("no score reads");
         assert_eq!(read.points(), today.score);
+        // Nor is one with no average answer time, which nothing reads: the
+        // whole session was taken for damaged without it.
+        json.as_object_mut()
+            .expect("a session")
+            .remove("avgResponseMs");
+        let read: SessionResult = serde_json::from_value(json).expect("no average reads");
+        assert_eq!(read.groups, today.groups);
     }
 
     #[test]

@@ -540,7 +540,12 @@ fn EntryInput(field: EntryField, disabled: bool) -> Element {
                     if !e.is_auto_repeating() {
                         press_key(ctx, OpKey::Esm);
                     }
-                } else if e.code() == Code::Space {
+                } else if e.code() == Code::Space
+                    // Held with Ctrl, Alt or the system's key it is a
+                    // shortcut of the system's, its menu for a window say.
+                    && !(e.modifiers())
+                        .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)
+                {
                     // A letter keyed in full lands first, here, and the
                     // paddles' word is over, so Space moves the cursor once.
                     let landed = entry.finish_letter();

@@ -1075,15 +1075,8 @@ pub fn sampling_rows(settings: &TrainingSettings, sessions: &[SessionResult]) ->
         .collect()
 }
 
-pub fn session_history(sessions: &[SessionResult]) -> Vec<SessionHistoryRow> {
-    history_order(sessions)
-        .into_iter()
-        .filter_map(|index| history_row(sessions, index))
-        .collect()
-}
-
-/// Where each session of `sessions` sits, in the order [`session_history`]
-/// lists them: newest first, and of two that finished at the same moment,
+/// Where each session of `sessions` sits, in the order History lists
+/// them: newest first, and of two that finished at the same moment,
 /// the one stored first. Only the stamps are read, so a list can make the
 /// rows it shows and no others ([`history_row`]).
 pub fn history_order(sessions: &[SessionResult]) -> Vec<usize> {
@@ -1092,7 +1085,7 @@ pub fn history_order(sessions: &[SessionResult]) -> Vec<usize> {
     order
 }
 
-/// The row of the session at `index` in `sessions`, as [`session_history`]
+/// The row of the session at `index` in `sessions`, as History
 /// lists it: its run's log read and checked, where it has one.
 pub fn history_row(sessions: &[SessionResult], index: usize) -> Option<SessionHistoryRow> {
     let s = sessions.get(index)?;
@@ -2220,6 +2213,14 @@ mod tests {
         slipped.extend([4, 4]);
         let slipped = k(&slipped).moved_lately().expect("a move");
         assert!((slipped + 35.0).abs() < 1e-9, "{slipped}");
+    }
+
+    /// Every row of `sessions`, in the order History lists them.
+    fn session_history(sessions: &[SessionResult]) -> Vec<SessionHistoryRow> {
+        history_order(sessions)
+            .into_iter()
+            .filter_map(|index| history_row(sessions, index))
+            .collect()
     }
 
     #[test]

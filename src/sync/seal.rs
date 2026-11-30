@@ -440,4 +440,38 @@ mod tests {
         );
         assert!(!name.contains("device"));
     }
+
+    /// A keyring, a name and a sealed file made outside this build, by
+    /// other libraries (argon2-cffi and libsodium), with a passphrase, a
+    /// salt, a data key and nonces written down here: what a drive holds
+    /// already. A change of a dependency, or of how anything is stretched,
+    /// sealed or named, that this build would still read back from itself
+    /// fails here, before it leaves every synced copy unopenable.
+    #[test]
+    fn what_a_drive_holds_already_still_opens() {
+        const PASSPHRASE: &str = "correct horse battery staple";
+        const DATA_KEY: &str = "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f";
+        // Stretched as the app stretches it, and as tests do.
+        const AS_THE_APP: &str = r#"{"dustSync":1,"alg":"argon2id","m":19456,"t":2,"p":1,"salt":"000102030405060708090a0b0c0d0e0f","key":"016465666768696a6b6c6d6e6f707172737475767778797a7bfdd425414ecbe00eb3cfd8d022bbdcec2bb81895a1d10c0ccf1bbb31085f43867a56b1fcaba7accb6bb64497f7a317fa"}"#;
+        const QUICK: &str = r#"{"dustSync":1,"alg":"argon2id","m":8,"t":1,"p":1,"salt":"000102030405060708090a0b0c0d0e0f","key":"016465666768696a6b6c6d6e6f707172737475767778797a7bc78c63496957d47f8f4ca2df9b300d547c4abe7914891bc73e985adc56e2acc7784b9171d6a4ee1e58bb4016efdc569f"}"#;
+        const NAME: &str = "dust-s-a34adcd4dce3cabadb4b796675bf3e3d";
+        const SEALED: &str = "01c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf2c48065194aa2da411bfa3681a74682c31c008c17a51ed65a0bf9bdd3a4b2bb0";
+
+        for keyring in [AS_THE_APP, QUICK] {
+            let key = open_keyring(keyring.as_bytes(), PASSPHRASE).expect("opened");
+            assert_eq!(key.to_hex(), DATA_KEY);
+            assert_eq!(
+                open_keyring(keyring.as_bytes(), "another passphrase"),
+                Err(Unlock::Wrong)
+            );
+        }
+        let keys = Keys::of(&DataKey::from_hex(DATA_KEY).expect("a key"));
+        assert_eq!(keys.name("dust-s-", "settings", "device one"), NAME);
+        let sealed = unhex(SEALED).expect("hex");
+        assert_eq!(
+            keys.open(NAME, &sealed).as_deref(),
+            Some(br#"{"hello":"dust"}"#.as_slice())
+        );
+        assert_eq!(keys.open("dust-s-another", &sealed), None);
+    }
 }

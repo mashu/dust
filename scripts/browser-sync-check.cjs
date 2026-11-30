@@ -118,6 +118,11 @@ async function answerDrive(route) {
     drive.files.delete(url.pathname.slice(files.length + 1));
     return route.fulfill({ status: 204, headers: CORS });
   }
+  // Whose drive it is: one account's, every sign-in.
+  if (method === 'GET' && url.pathname === '/drive/v3/about') {
+    assert.strictEqual(url.searchParams.get('fields'), 'user(permissionId)');
+    return json(route, 200, { user: { permissionId: '0123456789' } });
+  }
   return fail(route, 400, 'badRequest');
 }
 
@@ -292,7 +297,7 @@ async function turnOn(page, repeat) {
     const phoneAgain = a.page.waitForEvent('popup');
     await a.page.click('#btn-sign-in-to-sync');
     await phoneAgain;
-    await a.page.getByText(/gone from your Google Drive/).waitFor({ timeout: 20000 });
+    await a.page.getByText(/No synced copy was found in this Google Drive/).waitFor({ timeout: 20000 });
     assert.strictEqual(await a.page.evaluate(() => localStorage.getItem('dust_sync')), null);
 
     for (const d of [a, b]) {

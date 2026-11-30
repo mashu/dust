@@ -233,7 +233,18 @@ history itself is. The access token is kept in memory only.
 Requests go straight from the device to `accounts.google.com`,
 `oauth2.googleapis.com` and `www.googleapis.com`: the browser's own fetch on
 the web, and `ureq` (rustls, with its roots built in) on a thread of its own
-elsewhere (`src/sync/http.rs`).
+elsewhere (`src/sync/http.rs`). A request Drive turns away for the moment
+(429, a 5xx, or a 403 for a rate limit) is sent again after one, two and
+four seconds, unless it makes a file (`src/sync/drive.rs`).
+
+The first sync that finds the keyring asks Drive whose drive it is
+(`about`, the account's permission id, no name or address) and keeps the
+answer with what sync keeps. A sign-in with another Google account later
+finds that account's drive, with no keyring of this sync in it: sync stays
+on, the sign-in is forgotten, and the card asks for the first account to be
+signed in again. Where Drive does not say whose the drive is, a drive with
+no keyring, or another's, ends sync here as a copy deleted or begun anew
+does.
 
 ## When it syncs
 

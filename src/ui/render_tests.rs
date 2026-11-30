@@ -5435,6 +5435,7 @@ mod interactions {
     fn TrainingHarness() -> Element {
         let mut typed = use_signal(String::new);
         rsx! {
+            span { "typed=[{typed}]" }
             TrainingScreen {
                 current: 0,
                 total: 2,
@@ -5462,9 +5463,41 @@ mod interactions {
             let mut ui = Ui::new(TrainingHarness, ());
             assert!(ui.has("answer locked"));
             assert!(ui.has("Listening…"));
-            // The keypress is swallowed rather than confirming the group.
-            ui.press_enter("group-input-0");
-            assert!(!ui.has("confirmed"));
+            // The keypress is swallowed rather than confirming the group,
+            // and so is a character's.
+            let left = ui.press_key("group-input-0", Key::Enter, Code::Enter);
+            assert!(!left, "Enter kept from the box");
+            assert!(ui.has("typed=[]"), "{}", ui.html());
+            let left = ui.press_key("group-input-0", Key::Character("k".into()), Code::KeyK);
+            assert!(!left, "a character kept from the box");
+        });
+    }
+
+    /// A box that is not taking typing still lets the keys that are no
+    /// typing through: Tab on to the buttons, Escape, and a shortcut of the
+    /// browser's. It kept every key, so the keyboard could not leave it for
+    /// End session while a group was sent with the lock on.
+    #[test]
+    fn a_locked_answer_box_lets_the_keys_that_type_nothing_through() {
+        crate::testing::run(|| async {
+            let mut ui = Ui::new(TrainingHarness, ());
+            assert!(ui.has("answer locked"));
+            let none = dioxus::prelude::Modifiers::empty();
+            for (key, code, held) in [
+                (Key::Tab, Code::Tab, none),
+                (Key::Tab, Code::Tab, dioxus::prelude::Modifiers::SHIFT),
+                (Key::Escape, Code::Escape, none),
+                (Key::F5, Code::F5, none),
+                (
+                    Key::Character("r".into()),
+                    Code::KeyR,
+                    dioxus::prelude::Modifiers::CONTROL,
+                ),
+            ] {
+                let left = ui.press_key_held("group-input-0", key.clone(), code, held);
+                assert!(left, "{key:?} with {held:?} left to the page");
+            }
+            assert!(ui.has("typed=[]"), "{}", ui.html());
         });
     }
 
@@ -5618,6 +5651,25 @@ mod interactions {
             assert!(box_shows(&ui, ""), "{}", ui.input_tag("group-input-0"));
             // Keys keep the focus where it is.
             assert!(ui.input_tag("key-k").contains("type=\"button\""));
+        });
+    }
+
+    /// A finger that slid off the key it went down on sends no click for
+    /// it: the next key pressed with no finger, a keyboard's Enter on it
+    /// say, still types. Its click was taken for the finger's own, and
+    /// dropped.
+    #[test]
+    fn a_click_on_another_key_after_a_finger_slid_off_one_still_types() {
+        crate::testing::run(|| async {
+            let mut ui = Ui::new(KeypadHarness, ());
+            ui.touch_down("key-k");
+            assert!(box_shows(&ui, "K"), "{}", ui.input_tag("group-input-0"));
+            ui.click("key-x");
+            assert!(box_shows(&ui, "KX"), "{}", ui.input_tag("group-input-0"));
+            // A tap is still one key.
+            ui.click("key-delete");
+            ui.tap("key-m");
+            assert!(box_shows(&ui, "KM"), "{}", ui.input_tag("group-input-0"));
         });
     }
 

@@ -74,8 +74,6 @@ impl Placed<'_> {
 /// One logged QSO, as the score reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScoredQso<'a> {
-    /// When it was logged, in run time.
-    pub at_ms: u64,
     /// The call as you logged it.
     pub call: &'a str,
     /// The exchange as you logged it, each field's token or value.
@@ -169,23 +167,11 @@ pub struct Tally {
     pub score: u32,
 }
 
-/// QSOs an hour, none before the run is a minute old.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rates {
-    /// Over the last five minutes of the run, as MorseRunner shows it.
-    pub last_5_min: Option<f64>,
-    /// Over the whole run.
-    pub whole_run: Option<f64>,
-    /// Over the best five minutes.
-    pub best_5_min: Option<f64>,
-}
-
-/// A log's score, raw and verified, and its rates.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// A log's score, raw and verified.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ContestScore {
     pub raw: Tally,
     pub verified: Tally,
-    pub rates: Rates,
 }
 
 /// The window a rate is counted over.
@@ -197,13 +183,12 @@ const RATE_WINDOW_MS: u64 = 5 * MS_PER_MINUTE;
 /// on the run bar, in History and on a run's results alike.
 const RATE_MIN_MS: u64 = MS_PER_MINUTE;
 
-/// The score of `qsos`, in the order they were logged, over a run of
-/// `run_ms`, as `scoring` counts it for `me`.
+/// The score of `qsos`, in the order they were logged, as `scoring` counts
+/// it for `me`.
 pub fn contest_score(
     scoring: &Scoring,
     me: &MyStation<'_>,
     qsos: &[ScoredQso<'_>],
-    run_ms: u64,
 ) -> ContestScore {
     // Raw drops a call already logged, as a logger marks a dupe: by the
     // call as typed. Verified keeps clean QSOs that are not dupes, each
@@ -220,11 +205,9 @@ pub fn contest_score(
         .filter(|qso| qso.check.is_clean() && !qso.check.dupe && clean.insert(qso.call))
         .collect();
     let claimed: Vec<&ScoredQso<'_>> = raw.iter().chain(&verified).copied().collect();
-    let times: Vec<u64> = qsos.iter().map(|qso| qso.at_ms).collect();
     ContestScore {
         raw: tally(scoring, me, &raw, &claimed),
         verified: tally(scoring, me, &verified, &verified),
-        rates: Rates::of(&times, run_ms),
     }
 }
 
@@ -253,23 +236,10 @@ fn tally(
     }
 }
 
-impl Rates {
-    /// The rates of QSOs logged at `times`, over a run of `run_ms`; none
-    /// for a run shorter than a minute.
-    pub fn of(times: &[u64], run_ms: u64) -> Self {
-        let window = run_ms.min(RATE_WINDOW_MS);
-        let best = times
-            .iter()
-            .map(|&end| count_in(times, end, window))
-            .max()
-            .unwrap_or(0);
-        let counted = run_ms >= RATE_MIN_MS;
-        Self {
-            last_5_min: rate_at(times, run_ms),
-            whole_run: counted.then(|| per_hour(times.len(), run_ms)),
-            best_5_min: counted.then(|| per_hour(best, window)),
-        }
-    }
+/// QSOs an hour over a whole run of `run_ms` that logged `logged`; none for
+/// a run shorter than a minute.
+pub(super) fn run_rate(logged: usize, run_ms: u64) -> Option<f64> {
+    (run_ms >= RATE_MIN_MS).then(|| per_hour(logged, run_ms))
 }
 
 /// QSOs an hour at `now_ms` of run time, counted over the last five
@@ -334,19 +304,17 @@ mod tests {
         QsoCheck::default()
     }
 
-    fn logged<'a>(at_s: u64, call: &'a str, check: &'a QsoCheck) -> ScoredQso<'a> {
-        logged_with(at_s, call, &[], check)
+    fn logged<'a>(call: &'a str, check: &'a QsoCheck) -> ScoredQso<'a> {
+        logged_with(call, &[], check)
     }
 
-    /// A QSO logged at `at_s` seconds with `fields`, checked as `check`.
+    /// A QSO logged with `fields`, checked as `check`.
     fn logged_with<'a>(
-        at_s: u64,
         call: &'a str,
         fields: &'a [(Field, String)],
         check: &'a QsoCheck,
     ) -> ScoredQso<'a> {
         ScoredQso {
-            at_ms: at_s * 1_000,
             call,
             fields,
             check,
@@ -389,21 +357,21 @@ mod tests {
         let (clean, wrong) = (clean(), wrong());
         let log = [
             // WPX prefix K5: clean.
-            logged(30, "K5ABC", &clean),
+            logged("K5ABC", &clean),
             // DL1: clean.
-            logged(90, "DL1ABC", &clean),
+            logged("DL1ABC", &clean),
             // K5 again (K5XYW was really K5XYZ): busted, raw only.
-            logged(150, "K5XYW", &busted),
+            logged("K5XYW", &busted),
             // 9A1: wrong NR, raw only.
-            logged(240, "9A1AA", &wrong),
+            logged("9A1AA", &wrong),
             // W4 (W1XYZ/4): NIL, raw only.
-            logged(330, "W1XYZ/4", &nil),
+            logged("W1XYZ/4", &nil),
             // PA0 (PA/N8XYZ): clean.
-            logged(420, "PA/N8XYZ", &clean),
+            logged("PA/N8XYZ", &clean),
             // DL1ABC again: a dupe copied right, which scores nothing.
-            logged(500, "DL1ABC", &dupe),
+            logged("DL1ABC", &dupe),
         ];
-        let score = contest_score(&wpx(), &DL, &log, 600_000);
+        let score = contest_score(&wpx(), &DL, &log);
         // Raw: six calls (the dupe dropped), prefixes K5 DL1 9A1 W4 PA0.
         assert_eq!(
             score.raw,
@@ -423,12 +391,6 @@ mod tests {
             }
         );
         assert!(score.verified.score <= score.raw.score);
-        // Seven logged in ten minutes is 42 an hour; the last five minutes
-        // (from 5:00) hold the last three.
-        assert_eq!(score.rates.whole_run, Some(42.0));
-        assert_eq!(score.rates.last_5_min, Some(36.0));
-        // The best five minutes, to 4:00, hold four: 48 an hour.
-        assert_eq!(score.rates.best_5_min, Some(48.0));
     }
 
     /// A dupe costs nothing but its own points: it is no error, and the
@@ -441,10 +403,10 @@ mod tests {
         };
         let clean = clean();
         assert!(dupe.is_clean());
-        let one = [logged(1, "K5XYZ", &clean)];
-        let with_dupe = [one[0], logged(2, "K5XYZ", &dupe)];
-        let without = contest_score(&wpx(), &DL, &one, 60_000);
-        let with = contest_score(&wpx(), &DL, &with_dupe, 60_000);
+        let one = [logged("K5XYZ", &clean)];
+        let with_dupe = [one[0], logged("K5XYZ", &dupe)];
+        let without = contest_score(&wpx(), &DL, &one);
+        let with = contest_score(&wpx(), &DL, &with_dupe);
         assert_eq!(with.raw, without.raw);
         assert_eq!(with.verified, without.verified);
     }
@@ -482,10 +444,9 @@ mod tests {
         for scoring in [wpx(), sprint(), cqww(), arrl_dx(), field_day()] {
             for _ in 0..500 {
                 let log: Vec<ScoredQso<'_>> = (0..rng.usize_in(0, 12))
-                    .map(|i| {
+                    .map(|_| {
                         let call = calls[rng.usize_in(0, calls.len() - 1)];
                         ScoredQso {
-                            at_ms: i as u64 * 40_000,
                             call,
                             fields: &places[rng.usize_in(0, places.len() - 1)],
                             check: &checks[rng.usize_in(0, checks.len() - 1)],
@@ -493,7 +454,7 @@ mod tests {
                         }
                     })
                     .collect();
-                let score = contest_score(&scoring, &K1, &log, 600_000);
+                let score = contest_score(&scoring, &K1, &log);
                 assert!(score.verified.qso_points <= score.raw.qso_points);
                 assert!(score.verified.mults <= score.raw.mults);
                 assert!(score.verified.score <= score.raw.score);
@@ -522,20 +483,19 @@ mod tests {
                 dupe: true,
             },
         );
-        let at = |at_ms: u64, call, fields, check| ScoredQso {
-            at_ms,
+        let at = |call, fields, check| ScoredQso {
             call,
             fields,
             check,
             placed: Placed::of(call),
         };
         let log = [
-            at(20_000, "N5KGS", &nm, &clean),
-            at(40_000, "W3BRL", &nm, &nil),
-            at(60_000, "W3BRL", &md, &clean),
-            at(80_000, "W3BRL", &ma, &dupe),
+            at("N5KGS", &nm, &clean),
+            at("W3BRL", &nm, &nil),
+            at("W3BRL", &md, &clean),
+            at("W3BRL", &ma, &dupe),
         ];
-        let score = contest_score(&sprint(), &K1, &log, 600_000);
+        let score = contest_score(&sprint(), &K1, &log);
         let both = Tally {
             qso_points: 2,
             mults: 2,
@@ -570,23 +530,23 @@ mod tests {
             dupe: true,
         };
         let log = [
-            logged_with(20, "W7XYZ", &or, &clean),
+            logged_with("W7XYZ", &or, &clean),
             // Oregon again: a QSO more, no multiplier more.
-            logged_with(40, "K7ABC", &or, &clean),
-            logged_with(60, "W1ABC", &ma, &clean),
-            logged_with(80, "K3DC", &dc, &clean),
-            logged_with(100, "KL7AB", &ak, &clean),
-            logged_with(120, "VE2ABC", &qc, &clean),
+            logged_with("K7ABC", &or, &clean),
+            logged_with("W1ABC", &ma, &clean),
+            logged_with("K3DC", &dc, &clean),
+            logged_with("KL7AB", &ak, &clean),
+            logged_with("VE2ABC", &qc, &clean),
             // PQ is Quebec, which is counted already.
-            logged_with(140, "VA2XYZ", &pq, &clean),
+            logged_with("VA2XYZ", &pq, &clean),
             // Logged as Texas but sent as something else: raw counts TX.
-            logged_with(160, "W5ABC", &tx, &wrong_st),
+            logged_with("W5ABC", &tx, &wrong_st),
             // A DX station is a QSO, and no multiplier.
-            logged_with(180, "DL1ABC", &dx, &clean),
+            logged_with("DL1ABC", &dx, &clean),
             // A dupe scores nothing.
-            logged_with(200, "W7XYZ", &or, &dupe),
+            logged_with("W7XYZ", &or, &dupe),
         ];
-        let score = contest_score(&sprint(), &K1, &log, 600_000);
+        let score = contest_score(&sprint(), &K1, &log);
         // Raw: nine calls; OR MA DC AK QC TX.
         assert_eq!(
             score.raw,
@@ -640,21 +600,21 @@ mod tests {
         };
         let log = [
             // Your own country: no points, but its zone and country count.
-            logged_with(20, "DL2ABC", &z14, &clean),
+            logged_with("DL2ABC", &z14, &clean),
             // Your continent, A4 read as zone 14: a point, and France.
-            logged_with(40, "F5ABC", &a4, &clean),
-            logged_with(60, "JA1XYZ", &z25, &clean),
-            logged_with(80, "K1ABC", &z5, &clean),
-            logged_with(100, "KL7AB", &z1, &clean),
-            logged_with(120, "KH6AB", &z31, &clean),
+            logged_with("F5ABC", &a4, &clean),
+            logged_with("JA1XYZ", &z25, &clean),
+            logged_with("K1ABC", &z5, &clean),
+            logged_with("KL7AB", &z1, &clean),
+            logged_with("KH6AB", &z31, &clean),
             // A busted call is claimed for raw: three points, Japan again.
-            logged_with(140, "JA1XYW", &z25, &busted),
+            logged_with("JA1XYW", &z25, &busted),
             // A zone copied wrong: a point, England and zone 15 for raw.
-            logged_with(160, "G4XYZ", &z15, &wrong_zone),
+            logged_with("G4XYZ", &z15, &wrong_zone),
             // A dupe scores nothing.
-            logged_with(180, "F5ABC", &z14, &dupe),
+            logged_with("F5ABC", &z14, &dupe),
         ];
-        let score = contest_score(&cqww(), &DL, &log, 600_000);
+        let score = contest_score(&cqww(), &DL, &log);
         // Raw: 0 + 1 + 3 + 3 + 3 + 3 + 3 + 1 points; zones 14 25 5 1 31
         // 15 and countries DL F JA K KL KH6 G.
         assert_eq!(
@@ -688,8 +648,8 @@ mod tests {
     fn cqww_points_go_by_country_and_continent() {
         let clean = clean();
         let points = |me: &MyStation<'_>, call: &str| {
-            let qso = logged_with(1, call, &[], &clean);
-            contest_score(&cqww(), me, &[qso], 60_000).raw.qso_points
+            let qso = logged_with(call, &[], &clean);
+            contest_score(&cqww(), me, &[qso]).raw.qso_points
         };
         for (call, from_dl, from_k1) in [
             ("DL2ABC", 0, 3),
@@ -769,15 +729,15 @@ mod tests {
             st("OR"),
         );
         let as_dx = [
-            logged_with(20, "W7XYZ", &or, &clean),
-            logged_with(40, "K1ABC", &ma, &clean),
-            logged_with(60, "VE3ABC", &on, &clean),
-            logged_with(80, "VO2AB", &lb, &clean),
-            logged_with(100, "VO1AB", &nl, &clean),
-            logged_with(120, "KL7AB", &ak, &clean),
-            logged_with(140, "K7ABC", &or2, &clean),
+            logged_with("W7XYZ", &or, &clean),
+            logged_with("K1ABC", &ma, &clean),
+            logged_with("VE3ABC", &on, &clean),
+            logged_with("VO2AB", &lb, &clean),
+            logged_with("VO1AB", &nl, &clean),
+            logged_with("KL7AB", &ak, &clean),
+            logged_with("K7ABC", &or2, &clean),
         ];
-        let score = contest_score(&arrl_dx(), &DL, &as_dx, 600_000);
+        let score = contest_score(&arrl_dx(), &DL, &as_dx);
         // Six W/VE calls; OR MA ON LB NL.
         assert_eq!(
             score.verified,
@@ -789,14 +749,14 @@ mod tests {
         );
         let (kw, hundred, five) = (pwr("KW"), pwr("100"), pwr("500"));
         let as_w_ve = [
-            logged_with(20, "G4XYZ", &kw, &clean),
-            logged_with(40, "DL1ABC", &hundred, &clean),
-            logged_with(60, "JA1XYZ", &five, &clean),
-            logged_with(80, "KH6AB", &kw, &clean),
-            logged_with(100, "VE3ABC", &kw, &clean),
-            logged_with(120, "DL2ABC", &hundred, &clean),
+            logged_with("G4XYZ", &kw, &clean),
+            logged_with("DL1ABC", &hundred, &clean),
+            logged_with("JA1XYZ", &five, &clean),
+            logged_with("KH6AB", &kw, &clean),
+            logged_with("VE3ABC", &kw, &clean),
+            logged_with("DL2ABC", &hundred, &clean),
         ];
-        let score = contest_score(&arrl_dx(), &K1, &as_w_ve, 600_000);
+        let score = contest_score(&arrl_dx(), &K1, &as_w_ve);
         // Five DX calls; G DL JA KH6.
         assert_eq!(
             score.verified,
@@ -814,11 +774,11 @@ mod tests {
             }],
             dupe: false,
         };
-        let own_side = [logged_with(20, "G4XYZ", &ma, &busted)];
-        let score = contest_score(&arrl_dx(), &DL, &own_side, 600_000);
+        let own_side = [logged_with("G4XYZ", &ma, &busted)];
+        let score = contest_score(&arrl_dx(), &DL, &own_side);
         assert_eq!(score.raw, Tally::default());
-        let own_side = [logged_with(20, "VE3XYZ", &hundred, &busted)];
-        let score = contest_score(&arrl_dx(), &K1, &own_side, 600_000);
+        let own_side = [logged_with("VE3XYZ", &hundred, &busted)];
+        let score = contest_score(&arrl_dx(), &K1, &own_side);
         assert_eq!(score.raw, Tally::default());
     }
 
@@ -853,19 +813,19 @@ mod tests {
             dupe: true,
         };
         let log = [
-            logged_with(20, "W7XYZ", &or, &clean),
-            logged_with(40, "W1ABC", &ema, &clean),
-            logged_with(60, "DL1ABC", &dx, &clean),
-            logged_with(80, "KH6AB", &pac, &clean),
-            logged_with(100, "VY1AB", &ter, &clean),
+            logged_with("W7XYZ", &or, &clean),
+            logged_with("W1ABC", &ema, &clean),
+            logged_with("DL1ABC", &dx, &clean),
+            logged_with("KH6AB", &pac, &clean),
+            logged_with("VY1AB", &ter, &clean),
             // Claimed raw, dropped verified.
-            logged_with(120, "W1ABD", &ema, &busted),
-            logged_with(140, "K7ABC", &or, &wrong_sec),
+            logged_with("W1ABD", &ema, &busted),
+            logged_with("K7ABC", &or, &wrong_sec),
             // A dupe scores nothing.
-            logged_with(160, "W7XYZ", &or, &dupe),
+            logged_with("W7XYZ", &or, &dupe),
         ];
         for me in [K1, DL] {
-            let score = contest_score(&field_day(), &me, &log, 600_000);
+            let score = contest_score(&field_day(), &me, &log);
             assert_eq!(
                 score.raw,
                 Tally {
@@ -883,7 +843,7 @@ mod tests {
                 }
             );
         }
-        let empty = contest_score(&field_day(), &K1, &[], 600_000);
+        let empty = contest_score(&field_day(), &K1, &[]);
         assert_eq!(
             (empty.raw, empty.verified),
             (Tally::default(), Tally::default())
@@ -902,8 +862,6 @@ mod tests {
         assert_eq!(rate_at(&times, 600_000), Some(36.0));
         // A QSO exactly five minutes back has left the window.
         assert_eq!(rate_at(&[300_000], 600_000), Some(0.0));
-        let empty = Rates::of(&[], 0);
-        assert_eq!(empty, Rates::default());
     }
 
     /// A run ended in its first minute has no rate, whole or over five
@@ -911,12 +869,16 @@ mod tests {
     /// in, it has.
     #[test]
     fn a_run_shorter_than_a_minute_has_no_rate() {
-        assert_eq!(Rates::of(&[5_000], 10_000), Rates::default());
-        assert_eq!(Rates::of(&[5_000, 50_000], 59_999), Rates::default());
-        let minute = Rates::of(&[30_000], 60_000);
         assert_eq!(
-            (minute.last_5_min, minute.whole_run, minute.best_5_min),
-            (Some(60.0), Some(60.0), Some(60.0))
+            (run_rate(1, 10_000), rate_at(&[5_000], 10_000)),
+            (None, None)
         );
+        assert_eq!(run_rate(2, 59_999), None);
+        assert_eq!(
+            (run_rate(1, 60_000), rate_at(&[30_000], 60_000)),
+            (Some(60.0), Some(60.0))
+        );
+        // Seven logged in ten minutes is 42 an hour.
+        assert_eq!(run_rate(7, 600_000), Some(42.0));
     }
 }

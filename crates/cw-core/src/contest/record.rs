@@ -11,7 +11,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use super::check::{QsoCheck, QsoError, QsoText, check_qso};
-use super::score::{ContestScore, MyStation, Placed, Rates, ScoredQso, contest_score};
+use super::score::{ContestScore, MyStation, Placed, ScoredQso, contest_score, run_rate};
 use crate::alignment::CopyTally;
 use crate::rulebook::exchange::Field;
 use crate::rulebook::rules::{ContestRules, Side};
@@ -245,7 +245,7 @@ pub struct RunSummary {
     /// Those logged clean, a dupe copied right among them.
     pub clean: usize,
     /// QSOs an hour over the whole run; none for a run under a minute,
-    /// whose rate says nothing ([`Rates`]).
+    /// whose rate says nothing.
     pub rate: Option<f64>,
     /// QSOs logged that you asked a repeat for.
     pub repeated: usize,
@@ -413,14 +413,13 @@ impl ContestRun {
         let scored: Vec<ScoredQso<'_>> = logged
             .iter()
             .map(|(qso, typed, check)| ScoredQso {
-                at_ms: qso.t,
                 call: &typed.call,
                 fields: &typed.fields,
                 check,
                 placed: qso.placed().unwrap_or_else(|| Placed::of(&typed.call)),
             })
             .collect();
-        Some(contest_score(&scoring, &self.me(), &scored, self.run_ms))
+        Some(contest_score(&scoring, &self.me(), &scored))
     }
 
     /// Where you were, as the score counts it: the facts the run kept.
@@ -451,11 +450,10 @@ impl ContestRun {
             .iter()
             .filter_map(|walked| Some((walked.qso, &walked.logged.as_ref()?.1)))
             .collect();
-        let times: Vec<u64> = logged.iter().map(|(qso, _)| qso.t).collect();
         Some(RunSummary {
             qsos: logged.len(),
             clean: logged.iter().filter(|(_, check)| check.is_clean()).count(),
-            rate: Rates::of(&times, self.run_ms).whole_run,
+            rate: run_rate(logged.len(), self.run_ms),
             repeated: logged.iter().filter(|(qso, _)| qso.a > 0).count(),
             lost: walked.len() - logged.len(),
         })
