@@ -84,6 +84,9 @@ impl TrainingSettings {
                 self.playback.group_pause_sec = p.group_pause_sec;
                 self.playback.countdown_sec = p.countdown_sec;
                 self.playback.lock_input_during_group_playback = p.lock_input_during_group_playback;
+                // Chosen on the Listen screen, which has no card of its own:
+                // how groups are shown goes back with how they are sent.
+                self.playback.stream_show = p.stream_show;
                 // The key and the paddles are drawn on this card, under the
                 // groups, and go back with it.
                 self.playback.paddle_swap = p.paddle_swap;

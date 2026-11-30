@@ -2252,6 +2252,92 @@ fn listen_renders_the_selected_character() {
     assert!(html.contains("Stream groups"));
 }
 
+/// The Listen screen with a stream on `now`, having heard `heard`.
+fn listening_to(now: Option<crate::state::StreamNow>, heard: &[&str]) -> String {
+    let heard: Vec<crate::state::HeardGroup> = heard
+        .iter()
+        .map(|text| crate::state::HeardGroup {
+            text: (*text).to_string(),
+            char_wpm: 20.0,
+            effective_wpm: 20.0,
+        })
+        .collect();
+    render_props(
+        |(now, heard): (
+            Option<crate::state::StreamNow>,
+            Vec<crate::state::HeardGroup>,
+        )| {
+            rsx! {
+                ListenView {
+                    settings: TrainingSettings::default(),
+                    playing: false,
+                    streaming: true,
+                    now,
+                    heard,
+                    on_play: move |_: String| {},
+                    on_stop: move |_| {},
+                    on_back: move |_| {},
+                }
+            }
+        },
+        (now, heard),
+    )
+}
+
+/// The group a stream is on stands large and says it is playing now, a dot
+/// in the place of each character not shown yet; sent, it dims, says so,
+/// and is not listed again among the earlier groups underneath, which are
+/// those before it and no others.
+#[test]
+fn listen_tells_the_group_playing_now_from_those_heard_before() {
+    let now = |shown, sounding| {
+        Some(crate::state::StreamNow {
+            text: "KMR".into(),
+            shown,
+            sounding,
+        })
+    };
+    let sounding = listening_to(now(1, true), &["UR", "ES"]);
+    assert!(sounding.contains("listen-now sounding"), "{sounding}");
+    assert!(sounding.contains("Playing now."));
+    assert_eq!(sounding.matches("listen-now-char unheard").count(), 2);
+    assert!(
+        sounding.contains(r#"aria-label="K""#),
+        "only what shows is said"
+    );
+    let shows =
+        |ch: char| format!(r#"<span class="listen-now-char" aria-hidden="true">{ch}</span>"#);
+    assert!(sounding.contains(&shows('K')), "{sounding}");
+    assert!(!sounding.contains(&shows('M')) && !sounding.contains(&shows('R')));
+    assert_eq!(
+        sounding.matches("listen-heard-item").count(),
+        2,
+        "both before it"
+    );
+    assert!(
+        !sounding.contains("listen-speed"),
+        "no speed of a group still playing"
+    );
+
+    let sent = listening_to(now(3, false), &["UR", "ES", "KMR"]);
+    assert!(sent.contains("listen-now sent"), "{sent}");
+    assert!(sent.contains("Just played."));
+    assert_eq!(sent.matches("listen-now-char unheard").count(), 0);
+    assert_eq!(
+        sent.matches("listen-heard-item").count(),
+        2,
+        "not listed twice"
+    );
+    assert!(sent.contains("listen-speed"));
+
+    let unshown = listening_to(now(0, true), &[]);
+    assert!(unshown.contains("A group, not shown yet"));
+    assert!(!unshown.contains("Earlier groups"));
+
+    let starting = listening_to(None, &[]);
+    assert!(starting.contains("Listening…") && !starting.contains("listen-now "));
+}
+
 /// The floating window's buttons are offered only where it can open, and
 /// the lock only once it is open.
 #[test]

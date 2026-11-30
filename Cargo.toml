@@ -142,6 +142,8 @@ windows-sys = { version = "0.61", features = [
 ndk-context = "0.1.1"
 
 [dev-dependencies]
+# What the core keeps for tests alone, the app's among them.
+cw-core = { path = "crates/cw-core", features = ["test-fixtures"] }
 # Renders components to HTML so the screens can be smoke-tested without a window.
 dioxus-ssr = "0.7.10"
 # Event serialization is off in dioxus's default html features; the UI tests

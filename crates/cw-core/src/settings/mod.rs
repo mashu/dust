@@ -362,6 +362,19 @@ impl Default for CurriculumSettings {
     }
 }
 
+/// When the Listen screen's stream of groups shows a group's characters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StreamShow {
+    /// Once the group has been sent: copied by ear, then checked.
+    #[default]
+    AfterGroup,
+    /// From the moment it starts: read along as it sounds.
+    AsItPlays,
+    /// Each character just after it has sounded, as a flashcard turns.
+    ByLetter,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PlaybackSettings {
@@ -391,6 +404,9 @@ pub struct PlaybackSettings {
     /// Zero sends the first group at once.
     pub countdown_sec: u32,
     pub lock_input_during_group_playback: bool,
+    /// When the Listen screen's stream shows each group's characters. Older
+    /// saves have no field and load after each group, as it always was.
+    pub stream_show: StreamShow,
     /// `[` is dit and `]` is dah on a USB keyer. Set when the paddles are wired the other way.
     pub paddle_swap: bool,
     /// The two keys right of P are the paddles, whatever the keyboard's
@@ -434,6 +450,7 @@ impl Default for PlaybackSettings {
             // gets only a copy time. Who chose either keeps it: only a new
             // install starts here.
             lock_input_during_group_playback: false,
+            stream_show: StreamShow::AfterGroup,
             paddle_swap: false,
             paddle_keys_by_place: true,
             keyer_mode: KeyerMode::IambicB,
@@ -2112,6 +2129,7 @@ mod tests {
         s.playback.countdown_sec = 7;
         s.playback.fist_variation = 0.8;
         s.playback.lock_input_during_group_playback = true;
+        s.playback.stream_show = StreamShow::ByLetter;
         s.playback.paddle_swap = true;
         s.playback.paddle_keys_by_place = false;
         s.playback.keyer_mode = KeyerMode::Ultimatic;

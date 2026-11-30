@@ -1825,6 +1825,7 @@ impl SessionResult {
     /// A Koch session with nothing in it, for tests to fill in: the app's
     /// as well as this crate's, so a field added here is added to them all
     /// in one place.
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn empty_for_test() -> Self {
         Self {
             date: "2026-09-01".into(),

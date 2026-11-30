@@ -12,5 +12,10 @@ serde = { version = "1", features = ["derive"] }
 # know is written back as it was read.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
+[features]
+# What tests fill in or measure with, the app's as well as this crate's
+# own: built for no one else.
+test-fixtures = []
+
 [lints]
 workspace = true

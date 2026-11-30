@@ -104,7 +104,7 @@ Not in the function sense: of about 2,900 production functions in 0.16.9 (test m
 
 | Unit | Size | Responsibilities mixed | Suggested split |
 |---|---|---|---|
-| `cw-core/src/contest/machine.rs` | 14.3k lines (≈5k production, one `impl ContestMachine` with 99 methods) | run state, air/turn planning, hearing/counting, logging, Esc undo, view | `machine/{mod, air, plan, heard, log, undo, view}.rs`. Tests (9k lines) go to `machine/tests/*.rs` by topic |
+| `cw-core/src/contest/machine.rs` | 14.3k lines (≈5k production, one `impl ContestMachine` with 99 methods) | run state, air/turn planning, hearing/counting, logging, Esc undo, view | `machine/{mod, air, plan, heard, log, undo, view}.rs`. Tests (9k lines) go to `machine/tests/*.rs` by topic (moved whole to `machine/tests.rs` in §10) |
 | `AppCtx` (`src/state.rs`) | 27 fields, 44 methods (≈1.3k lines of a `state.rs` of ≈1.7k production lines) | settings storage and merge, session marks, history sync with the store, delete/undo, backup/restore/undo-restore, settings-card undo, toasts | sub-contexts `HistoryCtx`, `SettingsCtx`, `MarksCtx`, `RestoreCtx`. Keep `AppCtx` as a thin bundle of them |
 | `Store` trait (`src/persist/mod.rs`) | ~36 methods | flags, settings, counters, backups, marks, history, sync state | focused traits (`SettingsStore`, `HistoryStore`, `MarkStore`, `SyncStateStore`) |
 | `cw-core/src/band/agc.rs` | `Agc` has 34 fields; `next_gain` 132 lines | detector, limiter, hang, ceiling and look-ahead in one routine | `TwoWindow` (used 3×), `DelayLine` (used 3× across crates), then detect/limit/hang steps |
@@ -1351,12 +1351,26 @@ These cannot be amended:
 
 Each test named was seen to fail with its fix taken out, but for the stored session's, written with its fix.
 
+**A third round**, asked for once the first two were merged (`mashu/dust#58`), took up what they left:
+
+| Where | Defect | Fix | Test |
+|---|---|---|---|
+| `cw-core` (`contest/machine.rs`, `timer_fired`) | The run's end timer waking a moment early, as a browser's may, ended the run short, with no word that the time was up. | Armed again for what is left of the run. | `the_runs_end_waking_early_waits_for_the_time_to_be_up` |
+| `cw-core` (`Heard::keep_heard`) | With Show copy on, Esc after a key that read what you had of a station (Wipe, say) dropped that reading, and the next key read it from fields that held nothing of it. | The reading is kept through Esc with what reached you. | `esc_keeps_what_show_copy_read_at_a_key_since`, of `keep_heard` alone: the whole sequence is not driven |
+| `cw-core` (`retrying_until`) | The machine took the runtime's retries to be over sooner than the runtime's own waits, which add the output's latency or a splice's lead to each: the limit passing in between ended the run with the retries' time counted as run time. | The window allows for the most of both (`ATTEMPT_LATE_MS`). | in `the_run_end_waits_for_a_sound_being_retried` |
+| `persist/files.rs` (`read_packs`) | A pack of records was unpacked to its end however much that was, at every launch. | No further than 256 MiB, and said to have been skipped past it (`pack_lines`). | `a_pack_is_unpacked_no_further_than_its_limit` |
+| `audio/native.rs` | What is kept of a stream in a loop of errors was kept for the thread, and Android runs taps and tasks on two. | Kept for the process on Android. | none: Android's alone, type-checked in CI |
+| `android/MainActivity.kt` | The request waiting on Play services' sheet, the count of requests and the answers not yet taken were the activity's, lost where Android made it anew under the sheet. | The process's (a companion object). | none: Kotlin is built only for a release |
+| `cw-core` | `first_key_late_ms` and `SessionResult::empty_for_test` were exported for the app's tests. | Behind the feature `test-fixtures`, which only the app's tests turn on. | — |
+| `cw-core` (`contest/machine.rs`) | 9,800 lines of tests stood in the file of the 5,200 lines they test. | Moved, unchanged, to `contest/machine/tests.rs`. | the same tests |
+
+Each test named was seen to fail with its fix taken out.
+
 **Left, with the reason.**
 
-- *A first sync does not resume.* One that fails past its retries starts over: what it read is noted only once all of it is stored.
-- *Test-only items still exported from `cw-core`:* `first_key_late_ms` and `SessionResult::empty_for_test` are used by the app's tests, which cannot reach a `#[cfg(test)]` item of another crate.
-- *Latent or cosmetic:* the audio retry's thread-locals on Android (made the process's, the tests that share a thread each would share them); no cap on what a local pack inflates to (no build writes one, and a cap may cut what a later build packs); `MainActivity`'s sign-in fields lost if the activity is made anew (Kotlin, not compiled here); the machine's guess at the app's retry window; Esc after Wipe under Show copy, and a run's end timer fired early, neither traced to a failure.
-- *Structure and tests:* the god objects of §2.2; flags standing for states in sync and restore; the substring and source-text assertions of the render and page tests; no test of the web audio backend.
+- *A first sync does not resume.* One that fails past its retries starts over. A sync notes a pack as read only once what it holds is stored, and plans from every pack at once; a sync that kept what it had read would have to keep the records too, or read every pack again, as it does now for a record it lacks. It is a change to how a sync plans, not a defect in it.
+- *Structure:* `AppCtx`, `ContestMachine` and the `Store` and `Backend` traits are as large as §2.2 found them, and sync and restore still keep their states as flags. Each split moves thousands of lines whose order the tests pin; none is a defect, and each is its own piece of work (§6).
+- *Tests:* the render tests still look for words in a page's HTML, and the page scripts' tests for lines of their own source; the web audio backend has no tests, and none can run it here.
 
 ## Appendix A: examined and found sound
 

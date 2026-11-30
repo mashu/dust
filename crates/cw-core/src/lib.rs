@@ -94,11 +94,13 @@ pub use machine::{
 };
 pub use mono::MonoMs;
 pub use morse::{MAX_DIGITS_LEVEL, morse_for};
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use recognition::first_key_late_ms;
 pub use recognition::{
     ALONG_FLOOR_MS, CharTimes, CopyTime, KEEPING_UP_MS, KeyLog, Keys, REACTION_MIN_MS,
     RECOGNITION_BAND_MAX_MS, RECOGNITION_BAND_MIN_MS, RECOGNITION_MAX_MS, RECOGNITION_MIN_TRIES,
     RECOGNITION_WINDOW, Recognition, RecognitionBand, RecognitionBands, RecognitionEdge,
-    answer_chars, copied_after, copy_times, first_key_late_ms, recognise, typed_along,
+    answer_chars, copied_after, copy_times, recognise, typed_along,
 };
 pub use rng::{Rng, SplitMix64};
 pub use sampling::{CharSamplingState, Sampler, SamplerPrior, generate_training_group};
@@ -121,11 +123,11 @@ pub use settings::{
     PILEUP_SPREAD_MAX, PILEUP_SPREAD_MIN, PlaybackSettings, PracticeWindow, QSB_DEPTH_MAX_DB,
     QSB_RATE_MAX_HZ, QSB_RATE_MIN_HZ, RF_GAIN_MAX_DB, RF_GAIN_MIN_DB, RangeSetting, RangeValues,
     SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ, STARTER_WORDS, STATIONS_MAX, STATIONS_MIN,
-    STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, SettingsSection, SpeedPath, StyleChoice, TrainingSettings,
-    UnreadValue, VOLUME_MAX, VOLUME_MIN, WORD_LIST_MAX, WPM_MAX, WPM_MIN, WordList,
-    adaptive_speed_on, adapts_group_size, adapts_speed, aim_section, class_reading, clean_word,
-    compute_char_pool, current_practice_window, newest_unlocked, power_reading, section_code,
-    state_code, unlocked_practice_count,
+    STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, SettingsSection, SpeedPath, StreamShow, StyleChoice,
+    TrainingSettings, UnreadValue, VOLUME_MAX, VOLUME_MIN, WORD_LIST_MAX, WPM_MAX, WPM_MIN,
+    WordList, adaptive_speed_on, adapts_group_size, adapts_speed, aim_section, class_reading,
+    clean_word, compute_char_pool, current_practice_window, newest_unlocked, power_reading,
+    section_code, state_code, unlocked_practice_count,
 };
 pub use span::LengthForecast;
 pub use speed::SpeedForecast;

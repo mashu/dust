@@ -177,6 +177,7 @@ jobs:
           check_android_apk_version "$PWD" "$apk"
           check_android_page_size "$apk"
           check_android_build "$apk"
+          check_android_listen_service "$apk"
           if [[ "$PROFILE" != "debug" ]]; then
             # shellcheck disable=SC1091
             source scripts/android-release-signing.sh

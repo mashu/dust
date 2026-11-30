@@ -8,6 +8,7 @@ use dioxus::prelude::*;
 
 use crate::contest_runtime::refocus_run;
 use crate::keep_awake::use_keep_awake;
+use crate::keep_playing::use_keep_playing;
 use crate::page::scroll_to_top;
 use crate::page_closed::use_end_on_close;
 use crate::page_hidden::{APP_HIDDEN, APP_SHOWN, use_page_hidden, use_page_shown};
@@ -203,6 +204,8 @@ fn Shell() -> Element {
     let paddle = use_paddle_keys(settings, screen, Rc::new(ctx.app()));
     use_stored_settings(ctx);
     use_keep_awake(screen, ctx.runtime, ctx.contest, ctx.preview);
+    use_keep_playing(ctx.preview);
+    crate::page_hidden::use_out_of_sight();
     // A session or run is kept as the app is closed, where the platform
     // says it is closing.
     use_end_on_close(ctx);
@@ -2528,8 +2531,10 @@ mod ui_tests {
             assert!(ui.run_until(20_000, |_| recorder.texts().len() >= 2).await);
             assert!(recorder.texts().iter().all(|text| text.len() == 2));
             assert!(ui.run_until(20_000, |ui| ui.has("listen-heard")).await);
-            // Every group says how fast it was sent.
-            assert!(ui.has("listen-speed") && ui.has("40 WPM"), "{}", ui.html());
+            // Every group says how fast it was sent, once it has been.
+            let sent = |ui: &Ui| ui.has("listen-now sent") && ui.has("listen-speed");
+            assert!(ui.run_until(20_000, sent).await, "{}", ui.html());
+            assert!(ui.has("40 WPM"), "{}", ui.html());
             // Only the desktop can float the groups over other programs.
             assert_eq!(ui.has("btn-floating-window"), cfg!(feature = "desktop"));
             ui.click("btn-stop");

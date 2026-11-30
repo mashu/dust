@@ -5,6 +5,7 @@
 
 mod state;
 
+#[cfg(not(target_os = "android"))]
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -87,6 +88,14 @@ const KEEP_PROBED: bool = cfg!(target_os = "android");
 /// [`default_output`], unless a test counts how often it is asked.
 type Probe = fn() -> Result<(cpal::Device, cpal::SupportedStreamConfig), String>;
 
+// On a computer every player is made and asked on one thread, the UI's, and
+// what is kept of a looping stream is kept for the thread: each test's is
+// its own. On Android taps and tasks run on two threads (`crate::time`), a
+// send's retry on one and a tap's claim on the other, so there it is kept
+// for the process ([`Shared`]): kept for the thread, the tap's player knew
+// nothing of the stream the retry's had just taken for broken, and opened
+// another at once.
+#[cfg(not(target_os = "android"))]
 thread_local! {
     /// When a stream was last taken for broken for its worker being in a
     /// loop of errors ([`MorsePlayer::fail_a_looping_stream`]), by any
@@ -106,6 +115,33 @@ thread_local! {
     /// its loop ([`MorsePlayer::forget_a_loop_recovered_from`]).
     static LOOPED_AGAIN: Cell<bool> = const { Cell::new(false) };
 }
+
+/// [`LOOP_FAILED_AT`] and [`LOOPED_AGAIN`] as Android keeps them: one of
+/// each for every thread, read and set as the thread's own are.
+#[cfg(target_os = "android")]
+struct Shared<T>(std::sync::Mutex<T>);
+
+#[cfg(target_os = "android")]
+impl<T: Copy> Shared<T> {
+    fn get(&self) -> T {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn set(&self, value: T) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = value;
+    }
+}
+
+#[cfg(target_os = "android")]
+static LOOP_FAILED_AT: Shared<Option<Instant>> = Shared(std::sync::Mutex::new(None));
+#[cfg(target_os = "android")]
+static LOOPED_AGAIN: Shared<bool> = Shared(std::sync::Mutex::new(false));
 
 pub struct MorsePlayer {
     state: PlayerState,

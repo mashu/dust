@@ -10,6 +10,17 @@ pub struct HeardGroup {
     pub effective_wpm: f64,
 }
 
+/// The group the stream is on: the one sounding, or the one just sent,
+/// until the next starts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StreamNow {
+    pub text: String,
+    /// How many of its characters show so far, from the first.
+    pub shown: usize,
+    /// It is sounding now; not, once it has been sent.
+    pub sounding: bool,
+}
+
 impl HeardGroup {
     /// "24 WPM", or "24 WPM · 18 eff." when the gaps are stretched.
     pub fn speed_label(&self) -> String {

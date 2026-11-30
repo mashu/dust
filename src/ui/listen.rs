@@ -1,9 +1,60 @@
-use cw_core::{CharSetMode, TrainingSettings, compute_char_pool, morse_for, newest_unlocked};
+use cw_core::{
+    CharSetMode, StreamShow, TrainingSettings, compute_char_pool, morse_for, newest_unlocked,
+};
 use dioxus::prelude::*;
 
-use crate::state::{Dialogue, HeardGroup};
+use crate::state::{Dialogue, HeardGroup, StreamNow};
 use crate::ui::hear_qso::{HeardDialogue, QsoHead, heard_label};
-use crate::ui::widgets::{Icon, IconName, control_id, html_bool};
+use crate::ui::widgets::{Icon, IconName, Seg, control_id, html_bool};
+
+/// When the stream shows a group's characters, each choice with what its
+/// button says and what it means, said under the buttons.
+const STREAM_SHOWS: [(StreamShow, &str, &str); 3] = [
+    (
+        StreamShow::AfterGroup,
+        "After each group",
+        "Each group shows once it has been sent: copy it by ear, then check.",
+    ),
+    (
+        StreamShow::AsItPlays,
+        "As it plays",
+        "Each group shows from the moment it starts: read along as it sounds.",
+    ),
+    (
+        StreamShow::ByLetter,
+        "Letter by letter",
+        "Each character shows just after it has sounded, as a flashcard turns.",
+    ),
+];
+
+/// The group the stream is on, large: each character that shows, and a
+/// dot in the place of each still to come. Bright while it sounds, and
+/// dimmed once it has been sent, so it is never taken for the one heard
+/// now.
+#[component]
+fn StreamGlyph(now: StreamNow) -> Element {
+    let class = if now.sounding {
+        "listen-glyph listen-now sounding"
+    } else {
+        "listen-glyph listen-now sent"
+    };
+    let said = if now.shown == 0 {
+        "A group, not shown yet".to_string()
+    } else {
+        now.text.chars().take(now.shown).collect()
+    };
+    rsx! {
+        p { id: "listen-now", class, aria_label: said,
+            for (at, ch) in now.text.chars().enumerate() {
+                if at < now.shown {
+                    span { class: "listen-now-char", "aria-hidden": "true", "{ch}" }
+                } else {
+                    span { class: "listen-now-char unheard", "aria-hidden": "true", "·" }
+                }
+            }
+        }
+    }
+}
 
 /// A character chip's id. Most characters slug to themselves; `?`, `/`, `.`
 /// and the rest would slug to nothing and share one, so they go by their
@@ -37,6 +88,12 @@ pub fn ListenView(
     on_back: EventHandler<()>,
     #[props(default)] streaming: bool,
     #[props(default)] heard: Vec<HeardGroup>,
+    /// The group the stream is on, and how much of it shows.
+    #[props(default)]
+    now: Option<StreamNow>,
+    /// Choose when the stream shows a group's characters.
+    #[props(default)]
+    on_show: EventHandler<StreamShow>,
     #[props(default)] on_stream: EventHandler<()>,
     /// Hear a QSO is playing, offered in Contest mode.
     #[props(default)]
@@ -90,6 +147,17 @@ pub fn ListenView(
         .filter(|_| !streaming);
     // On the stage while it plays, Stop stays put above lines that come.
     let stop_on_stage = hearing && dialogue.is_some();
+    let show = settings.playback.stream_show;
+    let choosing = dialogue.is_none() && !pool_empty;
+    let show_means = STREAM_SHOWS
+        .iter()
+        .find(|(choice, ..)| *choice == show)
+        .map_or("", |(_, _, means)| means);
+    // The group on, once sent, is the last of those heard: it stands large,
+    // and only those before it sit underneath.
+    let sent_now = now.as_ref().is_some_and(|now| !now.sounding);
+    let earlier = heard.len().saturating_sub(usize::from(sent_now));
+    let earlier: Vec<HeardGroup> = heard[..earlier].to_vec();
     rsx! {
         div { class: "stack",
             header { class: "row-between",
@@ -163,28 +231,27 @@ pub fn ListenView(
             } else {
                 div { class: "card listen-stage",
                     if streaming {
-                        p { class: "listen-glyph",
-                            if let Some(last) = heard.last() {
-                                "{last.text}"
-                            } else {
-                                "·−"
-                            }
+                        if let Some(now) = now.clone() {
+                            StreamGlyph { now }
+                        } else {
+                            p { class: "listen-glyph", "·−" }
                         }
-                        if let Some(last) = heard.last() {
+                        if sent_now && let Some(last) = heard.last() {
                             p { id: "listen-speed", class: "mono listen-speed", "{last.speed_label()}" }
                         }
-                        p { class: "muted", style: "margin: 0.5rem 0 0;",
-                            if heard.is_empty() {
-                                "Listening — groups appear here after they are sent."
-                            } else {
-                                "Last group. Earlier ones sit underneath."
+                        p { id: "listen-now-says", class: "muted", style: "margin: 0.5rem 0 0;", role: "status",
+                            match &now {
+                                Some(now) if now.sounding => "Playing now.",
+                                Some(_) => "Just played. The next group is coming.",
+                                None => "Listening…",
                             }
                         }
-                        if !heard.is_empty() {
+                        if !earlier.is_empty() {
+                            p { class: "muted small", style: "margin: 0.9rem 0 0;", "Earlier groups" }
                             div { class: "listen-heard",
-                                for (i, group) in heard.iter().enumerate() {
+                                for (i, group) in earlier.iter().enumerate() {
                                     span {
-                                        class: if i + 1 == heard.len() { "listen-heard-item latest" } else { "listen-heard-item" },
+                                        class: if i + 1 == earlier.len() { "listen-heard-item latest" } else { "listen-heard-item" },
                                         title: group.speed_label(),
                                         "{group.text}"
                                     }
@@ -203,6 +270,21 @@ pub fn ListenView(
                     } else {
                         p { class: "muted", "No characters in the pool." }
                     }
+                }
+            }
+            if choosing {
+                div { class: "field listen-show",
+                    span { class: "field-label", "Show a stream's groups" }
+                    div { class: "segmented", role: "group", aria_label: "Show a stream's groups",
+                        for (choice, label, _) in STREAM_SHOWS {
+                            Seg {
+                                label,
+                                active: show == choice,
+                                onclick: move |_| on_show.call(choice),
+                            }
+                        }
+                    }
+                    p { id: "listen-show-means", class: "muted hint small", "{show_means}" }
                 }
             }
             div { class: "hero-actions",
