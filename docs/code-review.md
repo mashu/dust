@@ -1349,7 +1349,7 @@ These cannot be amended:
 | `cw-core` (`alignment.rs`) | `speed_tally` counted what was lost back from the end of a group it had not cut as the alignment cuts it (over 256 characters). | Cut alike. | none |
 | `cw-core` (`contest/score.rs`) | `Rates`, `ContestScore::rates`, `ScoredQso::at_ms` and `contest_score`'s `run_ms` were read by tests alone. | Gone; a run's rate is `run_rate`. | — |
 
-Each test named was seen to fail with its fix taken out, but for the last five rows' and the account's, which were written with their fixes.
+Each test named was seen to fail with its fix taken out, but for the stored session's, written with its fix.
 
 **Left, with the reason.**
 

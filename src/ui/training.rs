@@ -641,14 +641,17 @@ pub(crate) fn Keypad(open: bool, rows: Vec<PadRow>, on_key: Callback<PadKey>) ->
     } else {
         "keypad touch-only"
     };
-    // The key a press went down on, so the click after it is not a second:
-    // the click that follows that press alone, on that key. A finger that
-    // slid off its key sends none, and a click on another key is its own.
-    let mut pressed_down = use_hook(|| CopyValue::new(None::<PadKey>));
+    // The key a press went down on, by its id, so the click after it is not
+    // a second: the click that follows that press alone, on that key. A
+    // finger that slid off its key sends none, and a click on another key
+    // is its own. By its id, since what a run's Enter is called changes as
+    // it is pressed.
+    let mut pressed_down = use_hook(|| CopyValue::new(None::<String>));
     let key = move |pressed: PadKey| {
         let (id, label, text, class) = pad_face(&pressed);
         let sends = matches!(pressed, PadKey::Send(_));
         let clicked = pressed.clone();
+        let (down_on, clicked_on) = (id.to_string(), id.to_string());
         rsx! {
             button {
                 id,
@@ -660,11 +663,11 @@ pub(crate) fn Keypad(open: bool, rows: Vec<PadRow>, on_key: Callback<PadKey>) ->
                     // Nor does the focus move, or any mouse event follow
                     // to move it: the box keeps it.
                     e.prevent_default();
-                    pressed_down.set(Some(pressed.clone()));
+                    pressed_down.set(Some(down_on.clone()));
                     on_key.call(pressed.clone());
                 },
                 onclick: move |_| {
-                    let by_finger = pressed_down.peek().as_ref() == Some(&clicked);
+                    let by_finger = pressed_down.peek().as_ref() == Some(&clicked_on);
                     pressed_down.set(None);
                     if !by_finger {
                         on_key.call(clicked.clone());

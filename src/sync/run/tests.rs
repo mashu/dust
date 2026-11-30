@@ -1908,10 +1908,17 @@ fn another_accounts_drive_leaves_sync_on() {
     let failed = phone.sync(&theirs, 110).expect_err("not this sync's drive");
     assert_eq!(failed, SyncFailed::OtherAccount);
     assert!(!failed.ends_sync());
+    // A file first, so that its keyring is known by another id than this
+    // sync's, as any two files of a real drive are.
+    now(theirs.create("another-file", Vec::new())).expect("made");
     let mut other = Device::keeping(&[]);
     other.turn_on(&theirs, "another passphrase").expect("on");
     assert_eq!(phone.sync(&theirs, 120), Err(SyncFailed::OtherAccount));
-    assert_eq!(theirs.names(), ["dust-keyring"], "nothing written there");
+    assert_eq!(
+        theirs.names(),
+        ["another-file", "dust-keyring"],
+        "nothing written there"
+    );
     // Signed in with its own again, it syncs on.
     phone.sync(&mine, 130).expect("synced");
 
