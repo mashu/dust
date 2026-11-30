@@ -23,6 +23,7 @@ mod history;
 #[cfg(all(target_os = "android", not(test)))]
 mod jvm;
 mod keep_awake;
+mod keep_playing;
 #[cfg(test)]
 mod lifecycle_walk;
 #[cfg(all(feature = "desktop", target_os = "linux"))]

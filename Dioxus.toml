@@ -84,12 +84,21 @@ target_sdk = 36
 compile_sdk = 36
 
 # Backups are saved in the app's Documents folder (src/persist/desktop.rs).
-# These keys show that folder in the Files app, under On My iPhone, where a
-# backup can be moved, shared, or chosen again to restore from.
+# The first two keys show that folder in the Files app, under On My iPhone,
+# where a backup can be moved, shared, or chosen again to restore from.
+#
+# The third says the app plays audio in the background: the stream of
+# groups plays on with the screen locked or another app in front
+# (src/keep_playing.rs), for as long as the app's audio session plays,
+# which iOS otherwise stops with the app.
 [ios.raw]
 info_plist = """
 <key>UIFileSharingEnabled</key>
 <true/>
 <key>LSSupportsOpeningDocumentsInPlace</key>
 <true/>
+<key>UIBackgroundModes</key>
+<array>
+<string>audio</string>
+</array>
 """

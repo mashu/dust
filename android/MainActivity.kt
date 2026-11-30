@@ -26,14 +26,26 @@
 package dev.dioxus.main
 
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.Keep
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -98,6 +110,31 @@ class MainActivity : WryActivity() {
         // the content clear of the bars itself, as it always has.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             keepClearOfSystemBars()
+        }
+    }
+
+    /// Keep the app running while the stream of groups plays (`on`), or let
+    /// the system stop it out of sight again as it stops any app: the
+    /// service started, or told to stop itself (ListenService). Called on
+    /// this thread, over JNI (src/keep_playing.rs).
+    ///
+    /// Told to stop by a start with a word for it, not by stopService: a
+    /// service asked to start in the foreground and stopped before it could
+    /// say so is taken by Android for one that never did, which ends the
+    /// app. Where the service cannot be started, as with the app out of
+    /// sight and no service running, there is none to stop, and the stream
+    /// plays for as long as the system lets it.
+    @Keep
+    fun dustKeepPlaying(on: Boolean) {
+        val service = Intent(this, ListenService::class.java)
+        try {
+            if (on) {
+                ContextCompat.startForegroundService(this, service)
+            } else {
+                startService(service.setAction(ListenService.STOP))
+            }
+        } catch (e: Exception) {
+            // Refused: nothing to do about it here.
         }
     }
 
@@ -175,5 +212,95 @@ class MainActivity : WryActivity() {
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
             WindowInsetsCompat.CONSUMED
         }
+    }
+}
+
+/// What tells Android that Dust is playing, while the stream of groups
+/// plays: a foreground service of the media kind, with the notice one must
+/// show. While it runs the system keeps the app's process with the screen
+/// dark or another app in front, where it stops any other, and its wake
+/// lock keeps the processor on for the stream's timers. The sound itself
+/// is the app's, as ever: the service plays nothing.
+class ListenService : Service() {
+    companion object {
+        /// The word a start carries to stop the service (dustKeepPlaying).
+        const val STOP = "dev.dust.morse.STOP_LISTENING"
+        private const val CHANNEL = "listen"
+        private const val NOTICE = 1
+        /// The longest the processor is kept on for one stream: past any
+        /// drive, and an end to it should the app never say stop.
+        private const val AWAKE_MS = 6 * 60 * 60_000L
+    }
+
+    private var awake: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Said first, whatever the start asks: a start in the foreground
+        // must be answered so, even one about to stop.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTICE, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTICE, notice())
+            }
+        } catch (e: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (awake == null) {
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dust:listen").apply {
+                setReferenceCounted(false)
+                acquire(AWAKE_MS)
+            }
+        }
+        // Not started again by the system once its process is gone: the
+        // stream went with it.
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        awake?.let { if (it.isHeld) it.release() }
+        awake = null
+        super.onDestroy()
+    }
+
+    /// The app swiped away from the recents: nothing is left to play.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    /// The notice a foreground service shows: that Dust is playing, quiet,
+    /// and a tap on it brings the app back.
+    private fun notice(): Notification {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL, "Listening", NotificationManager.IMPORTANCE_LOW)
+            channel.setShowBadge(false)
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(channel)
+        }
+        val back = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Dust")
+            .setContentText("Playing a stream of groups")
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setContentIntent(back)
+            .build()
     }
 }

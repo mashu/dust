@@ -46,15 +46,19 @@ pub(crate) fn band_preview_gap_ms(settings: &TrainingSettings) -> u32 {
 /// heard evening them out, and the RF gain heard taking the weaker down.
 pub const BAND_PREVIEW_STRENGTHS: [f64; 3] = [VOLUME_MAX, 0.316_227_766_016_838, VOLUME_MIN];
 
-/// Whether the stream of groups plays on with the page out of sight, where
-/// everything else that plays stops. On the desktop and in a browser it
-/// does: it is there to be copied while you work in another program or
-/// tab, and the desktop's floating window shows its groups over them. A
-/// phone's app out of sight is a locked screen or another app in front,
-/// which the system may freeze whole, so there the stream stops too, and
-/// holds the screen on while it plays instead, as Hear a QSO does.
-pub const STREAM_PLAYS_OUT_OF_SIGHT: bool =
-    !cfg!(any(feature = "mobile", feature = "mobile-silent"));
+/// Whether the page is not there to draw on while the stream of groups
+/// plays out of sight: a phone's app, whose screen is locked or dark, or
+/// which another app is in front of. The stream plays on there all the
+/// same, as on the desktop and in a browser, where it is there to be
+/// copied while you work in another program or tab: on a phone it is
+/// listened to with the phone put away, on a drive say, and the system is
+/// asked to let the app run for it ([`crate::keep_playing`]). But a
+/// webview out of sight may draw nothing, and the app waits on each
+/// drawing before it does anything else, the next group among it: so
+/// there the groups heard are shown once the page is back
+/// ([`loop_stream`]). The desktop's floating window shows them as they
+/// are heard, the app's own window out of sight or not.
+const PAGE_OUT_OF_SIGHT_DRAWS_NOTHING: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
 /// Play `kind`: take the audio for it, run `play` under the lease, and once
 /// that ends — finished, failed or taken over — leave nothing behind.
@@ -125,7 +129,8 @@ pub fn start_stream(ctx: AppCtx) {
         stream_heard.set(Vec::new());
         // Leaning on the same weak characters a session would.
         let sampler = ctx.sampler(&first, seed_rng());
-        loop_stream(lease, settings, sampler, stream_heard)
+        let held_back = PAGE_OUT_OF_SIGHT_DRAWS_NOTHING;
+        loop_stream(lease, settings, sampler, stream_heard, held_back)
     });
 }
 
@@ -517,13 +522,20 @@ async fn loop_band_preview(
 /// nothing is stored. Each group is sent the way a session sends it, though:
 /// by a station of its own, drawn from the speed, tone and strength ranges
 /// in the settings as they are when it starts.
+///
+/// With `held_back`, a group heard while the page is out of sight is shown
+/// only once it is back, with the next heard then: nothing is drawn
+/// meanwhile, so the stream waits on no page that draws nothing
+/// ([`PAGE_OUT_OF_SIGHT_DRAWS_NOTHING`]).
 async fn loop_stream(
     lease: Lease,
     settings: Signal<TrainingSettings>,
     mut sampler: Sampler,
     mut heard: Signal<Vec<HeardGroup>>,
+    held_back: bool,
 ) -> Result<(), AudioError> {
     let mut rng = SplitMix64::new(seed_rng());
+    let mut waiting: Vec<HeardGroup> = Vec::new();
     loop {
         let settings_now = settings.peek().clone().clamp();
         let mut voice = resolve_station(&settings_now, &mut rng);
@@ -552,15 +564,21 @@ async fn loop_stream(
                 .await?;
             sent = lease.send(&call, &settings_now, |_| {}).await?;
         }
-        heard.with_mut(|list| {
-            list.push(HeardGroup {
-                text: group,
-                char_wpm: sent.char_wpm,
-                effective_wpm: sent.effective_wpm,
-            });
-            let extra = list.len().saturating_sub(STREAM_HEARD_KEEP);
-            list.drain(..extra);
+        waiting.push(HeardGroup {
+            text: group,
+            char_wpm: sent.char_wpm,
+            effective_wpm: sent.effective_wpm,
         });
+        // No more kept to show than are shown.
+        let extra = waiting.len().saturating_sub(STREAM_HEARD_KEEP);
+        waiting.drain(..extra);
+        if !(held_back && crate::page_hidden::out_of_sight()) {
+            heard.with_mut(|list| {
+                list.append(&mut waiting);
+                let extra = list.len().saturating_sub(STREAM_HEARD_KEEP);
+                list.drain(..extra);
+            });
+        }
         let gap = compute_after_group_gap_ms(
             sent.char_wpm,
             sent.effective_wpm,
@@ -1058,7 +1076,7 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard),
+                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
             );
             h.pump();
             assert!(h.run_until(20_000, |h| h.texts().len() >= 3).await);
@@ -1074,6 +1092,51 @@ mod tests {
             let played = h.texts().len();
             h.advance(5_000).await;
             assert_eq!(h.texts().len(), played, "the stream stopped");
+        });
+    }
+
+    /// Where a page out of sight draws nothing, the stream plays on there
+    /// and writes nothing for it to draw: the groups heard meanwhile show
+    /// once the page is back, with the next heard then, the latest of them
+    /// and no more than are ever shown. Each was written as it was heard,
+    /// and the app waited on a drawing that never came before it sent
+    /// another.
+    #[test]
+    fn a_stream_out_of_sight_shows_what_it_sent_once_the_page_is_back() {
+        run(|| async {
+            let mut h = Harness::new();
+            let lease = claim(&h);
+            let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
+            crate::page_hidden::set_out_of_sight(true);
+            let _outcome = spawn_into(
+                &h,
+                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, true),
+            );
+            h.pump();
+            assert!(h.run_until(60_000, |h| h.texts().len() >= 4).await);
+            assert!(heard.peek().is_empty(), "nothing written to draw");
+            let sent = h.texts().len();
+            crate::page_hidden::set_out_of_sight(false);
+            assert!(h.run_until(20_000, |h| h.texts().len() > sent).await);
+            let shown = heard.peek().len();
+            assert!(
+                (3..=STREAM_HEARD_KEEP).contains(&shown),
+                "those heard out of sight, shown: {shown}"
+            );
+
+            // Where the page draws out of sight, each shows as it is heard.
+            let mut h = Harness::new();
+            let lease = claim(&h);
+            let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
+            crate::page_hidden::set_out_of_sight(true);
+            let _outcome = spawn_into(
+                &h,
+                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
+            );
+            h.pump();
+            assert!(h.run_until(60_000, |h| h.texts().len() >= 3).await);
+            assert!(!heard.peek().is_empty());
+            crate::page_hidden::set_out_of_sight(false);
         });
     }
 
@@ -1094,7 +1157,7 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard),
+                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
             );
             h.pump();
             assert!(h.run_until(120_000, |h| h.texts().len() >= 6).await);
@@ -1137,7 +1200,7 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard),
+                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
             );
             h.pump();
             assert!(h.run_until(120_000, |h| h.texts().len() >= 6).await);
@@ -1188,7 +1251,7 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &sessions), heard),
+                loop_stream(lease, h.ctx.settings, sampler(&h, &sessions), heard, false),
             );
             h.pump();
             assert!(h.run_until(240_000, |h| h.texts().len() >= 60).await);
@@ -1252,7 +1315,7 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard),
+                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
             );
             h.pump();
             assert!(h.run_until(20_000, |_| outcome.borrow().is_some()).await);

@@ -27,6 +27,40 @@ pub const LISTEN_HIDDEN: &str = "__dustListenHidden";
 pub const APP_HIDDEN: &str = "__dustAppHidden";
 /// Where the app keeps its listener for the page coming back into sight.
 pub const APP_SHOWN: &str = "__dustAppShown";
+/// Where the app keeps the listeners it knows by whether the page is out
+/// of sight just now ([`out_of_sight`]).
+const SIGHT_HIDDEN: &str = "__dustSightHidden";
+const SIGHT_SHOWN: &str = "__dustSightShown";
+
+thread_local! {
+    /// Whether the page is out of sight, as the app last heard
+    /// ([`use_out_of_sight`]). The thread's, as what hears it and what asks
+    /// are both the app's tasks, on the thread that runs them; and each
+    /// test's own.
+    static OUT_OF_SIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the page is out of sight just now: in sight, until the app has
+/// heard otherwise.
+pub fn out_of_sight() -> bool {
+    OUT_OF_SIGHT.get()
+}
+
+/// Have the page out of sight, or back in it, for a test with no app up to
+/// hear so.
+#[cfg(test)]
+pub fn set_out_of_sight(gone: bool) {
+    OUT_OF_SIGHT.set(gone);
+}
+
+/// While the app is up, it knows whether its page is out of sight
+/// ([`out_of_sight`]).
+pub fn use_out_of_sight() {
+    // In sight as the app opens, whatever the last on this thread left.
+    use_hook(|| OUT_OF_SIGHT.set(false));
+    use_page_hidden(SIGHT_HIDDEN, || OUT_OF_SIGHT.set(true));
+    use_page_shown(SIGHT_SHOWN, || OUT_OF_SIGHT.set(false));
+}
 
 /// While the calling component is mounted, `on_hidden` hears each time the
 /// page goes out of sight, through the listener kept at `slot`.

@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use crate::page_hidden::{LISTEN_HIDDEN, SESSION_HIDDEN, SETTINGS_HIDDEN, use_page_hidden};
 use crate::persist::auto_progress;
 use crate::persist::record::RecordId;
-use crate::playback::{self, STREAM_PLAYS_OUT_OF_SIGHT};
+use crate::playback;
 use crate::session_runtime::{resume_session, send_event, start_session};
 use crate::state::SyncStatus;
 use crate::state::{AppCtx, Finished, Preview, Screen, TypedAnswer};
@@ -169,13 +169,13 @@ fn use_qsos_follow(ctx: AppCtx) {
 /// While a screen that plays anything is up, the page going out of sight
 /// stops what it plays, as it pauses a run: the band, letters or QSOs
 /// played to nobody are only to be heard again, and stopping is all a
-/// preview needs. The stream of groups plays on where copying it out of
-/// sight is what it is for ([`STREAM_PLAYS_OUT_OF_SIGHT`]).
+/// preview needs. The stream of groups plays on: heard out of sight is
+/// what it is for, copied while you work in another program or listened to
+/// with a phone put away ([`crate::keep_playing`]).
 fn use_preview_stop_when_hidden(ctx: AppCtx, slot: &'static str) {
     use_page_hidden(slot, move || {
         let preview = ctx.preview.peek().clone();
-        let plays_on = preview.is_stream() && STREAM_PLAYS_OUT_OF_SIGHT;
-        if preview != Preview::Idle && !plays_on {
+        if preview != Preview::Idle && !preview.is_stream() {
             ctx.stop_audio();
         }
     });
@@ -840,26 +840,22 @@ mod tests {
         });
     }
 
-    /// The stream of groups plays on out of sight on the desktop and in a
-    /// browser, where copying it while you do something else is what it is
-    /// for; a phone's stops, as everything else that plays does.
+    /// The stream of groups plays on out of sight, on every build: copying
+    /// it while you do something else is what it is for, and on a phone
+    /// listening to it with the phone put away. A phone's used to stop, as
+    /// everything else that plays does.
     #[test]
-    fn hiding_the_page_stops_the_stream_only_on_a_phone() {
+    fn hiding_the_page_does_not_stop_the_stream() {
         run(|| async {
             let (mut ui, recorder) = Ui::app_with_settings(test_settings());
             ui.click("btn-listen-to-letters");
             ui.click("btn-stream-groups");
             assert!(ui.run_until(20_000, |_| !recorder.texts().is_empty()).await);
             ui.with_app(|_| crate::page_hidden::hide_page());
-            assert_eq!(ui.has("Stream groups"), !STREAM_PLAYS_OUT_OF_SIGHT);
+            assert!(!ui.has("Stream groups"), "still streaming");
             let sent = recorder.texts().len();
             ui.advance(10_000).await;
-            assert_eq!(
-                recorder.texts().len() > sent,
-                STREAM_PLAYS_OUT_OF_SIGHT,
-                "{:?}",
-                recorder.texts()
-            );
+            assert!(recorder.texts().len() > sent, "{:?}", recorder.texts());
         });
     }
 

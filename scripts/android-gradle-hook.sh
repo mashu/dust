@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gradle init hook for the Android project dx generates.
 #
-# dx 0.7 leaves seven things out for this app, and has a setting for none:
+# dx 0.7 leaves eight things out for this app, and has a setting for none:
 #
 # - It writes Android Gradle plugin 8.7 with the separate Kotlin plugin, and
 #   Material Components, which nothing in the app uses. Play asks for AGP
@@ -51,6 +51,12 @@
 #   Google Play services' authorization (android/MainActivity.kt, and
 #   docs/sync.md), so the hook adds play-services-auth
 #   (PLAY_SERVICES_AUTH_VERSION).
+#
+# - Its manifest declares no service. The stream of groups plays on with
+#   the screen dark (src/keep_playing.rs), which on Android takes a
+#   foreground service of the media kind: the hook declares it
+#   (ListenService, in android/MainActivity.kt), with the permissions to
+#   run one and to keep the processor on while it plays.
 #
 # The app's own activity (android/MainActivity.kt, which Dioxus.toml points
 # dx at) keeps the webview clear of the system bars and the keyboard once
@@ -296,6 +302,29 @@ gradle.beforeProject { project ->
         // AGP 9 rejects this attribute. Leaving it out stores the native
         // libraries uncompressed and 16 KB aligned, which Play requires.
         patched = patched.replaceFirst(/\s*android:extractNativeLibs="[^"]*"/, "")
+        // The stream of groups plays on with the screen dark or another app
+        // in front (src/keep_playing.rs): the service that tells Android
+        // so, declared as the media kind, and what it may do. Running it,
+        // of that kind, and keeping the processor on while it plays.
+        def listening = 'android:name="dev.dioxus.main.ListenService"'
+        if (!patched.contains(listening)) {
+            def opened = patched.indexOf("<application")
+            def closed = patched.lastIndexOf("</application>")
+            if (opened < 0 || closed < opened) {
+                throw new GradleException("Dust: no application in " + manifest)
+            }
+            def permissions = [
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+                "android.permission.WAKE_LOCK",
+            ].findAll { name -> !patched.contains('"' + name + '"') }.collect { name ->
+                '<uses-permission android:name="' + name + '" />\n    '
+            }.join("")
+            def service = '    <service ' + listening + ' android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    '
+            patched = patched.substring(0, opened) + permissions +
+                patched.substring(opened, closed) + service + patched.substring(closed)
+            println "Dust: the stream's foreground service declared"
+        }
         if (patched != written) {
             manifest.write(patched, "UTF-8")
         }
@@ -414,6 +443,33 @@ check_android_apk_version() {
     echo "$apk is not version ${version} with version code ${code}" >&2
     return 1
   fi
+}
+
+# Fail unless the APK at `apk` declares the stream's foreground service and
+# what it may do: proof the hook's manifest reached the build.
+check_android_listen_service() {
+  local apk=$1
+  local aapt2 badging tree missing=0
+  aapt2="$(find "${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools" -name aapt2 -type f | sort -V | tail -1)"
+  if [[ -z "$aapt2" ]]; then
+    echo "No aapt2 under $ANDROID_HOME/build-tools" >&2
+    return 1
+  fi
+  badging="$("$aapt2" dump badging "$apk")" || return 1
+  tree="$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")" || return 1
+  local permission
+  for permission in FOREGROUND_SERVICE FOREGROUND_SERVICE_MEDIA_PLAYBACK WAKE_LOCK; do
+    if [[ "$badging" != *"uses-permission: name='android.permission.${permission}'"* ]]; then
+      echo "$apk does not ask for android.permission.${permission}" >&2
+      missing=1
+    fi
+  done
+  if [[ "$tree" != *"dev.dioxus.main.ListenService"* ]]; then
+    echo "$apk declares no dev.dioxus.main.ListenService" >&2
+    missing=1
+  fi
+  ((missing == 0)) || return 1
+  echo "The stream's foreground service is declared, with its permissions"
 }
 
 # Fail unless the APK or app bundle at `archive` was built with the Android

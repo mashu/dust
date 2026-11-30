@@ -149,11 +149,43 @@ system puts the app behind instead, which pauses a session as any time out
 of sight does.
 
 Whatever else plays stops out of sight, on every build: the band preview,
-the letters, a sample, Hear a QSO. The stream of groups stops too on a
-phone, where the system may freeze an app out of sight whole, and holds the
-screen on while it plays instead, as Hear a QSO does. On the desktop and in
-a browser it plays on, as it is there to be copied while you work in another
-program or tab ([below](#copying-while-you-work-in-other-programs)).
+the letters, a sample, Hear a QSO. The stream of groups plays on, on every
+build: on the desktop and in a browser it is there to be copied while you
+work in another program or tab
+([below](#copying-while-you-work-in-other-programs)), and on a phone to be
+listened to with the phone put away, on a drive say, the screen left to dim
+and lock as it will. It holds no screen on.
+
+A phone stops an app nobody looks at, and its sound with it, unless the app
+says it is playing ([`src/keep_playing.rs`](../src/keep_playing.rs)):
+
+- **Android.** While the stream plays the activity runs a foreground
+  service of the media kind (`ListenService`, in
+  [`android/MainActivity.kt`](../android/MainActivity.kt)), which shows
+  that Dust is playing, keeps the app's process, and holds a wake lock so
+  the processor stays on for the stream's timers. The Gradle hook declares
+  the service and its permissions (`FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`), and the build checks
+  they reached the APK (`check_android_listen_service`). No notification
+  permission is asked for: on Android 13 and later the notice then shows
+  only in the system's list of running apps. Google Play asks an app that
+  declares a media foreground service to say what it is for, in the
+  console's app content, before a release with it is taken.
+- **iOS.** The app's Info.plist names the audio background mode
+  (`UIBackgroundModes`, in `Dioxus.toml`): with it, an app whose audio
+  session plays runs on in the background. The session is the playback
+  kind, mixed with others' (`src/audio/native.rs`), so a navigation app's
+  voice sounds over the groups.
+- **A browser on a phone** gives a page no say: there the stream stops
+  when the browser stops the page.
+
+A webview out of sight may draw nothing, and the app waits on each drawing
+before it does anything else. So on a phone the stream writes nothing to
+draw while the page is out of sight: the groups heard meanwhile are shown
+once it is back (`loop_stream`, in `src/playback.rs`). Neither phone's
+part can be tried in CI, which type-checks the Rust for both and builds
+the Android app only for a release: each wants a try on a phone, screen
+off, before it is relied on.
 
 The Morse, the band noise and static, and the paddle sidetone are mixed into
 one output stream, so there is no second stream for a device to refuse — some
