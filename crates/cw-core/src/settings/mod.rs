@@ -2129,6 +2129,7 @@ mod tests {
         s.playback.countdown_sec = 7;
         s.playback.fist_variation = 0.8;
         s.playback.lock_input_during_group_playback = true;
+        s.playback.stream_show = StreamShow::ByLetter;
         s.playback.paddle_swap = true;
         s.playback.paddle_keys_by_place = false;
         s.playback.keyer_mode = KeyerMode::Ultimatic;

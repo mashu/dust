@@ -2365,9 +2365,6 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
 .listen-now-char { transition: opacity 0.25s ease; }
 .listen-now-char.unheard { opacity: 0.3; }
 .listen-show { margin: 0; }
-@media (prefers-reduced-motion: reduce) {
-  .listen-now, .listen-now-char { transition: none; }
-}
 
 .paddle-practice {
   display: flex;

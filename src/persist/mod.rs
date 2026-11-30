@@ -702,6 +702,7 @@ pub(crate) mod tests {
         p.group_pause_sec = 6.0;
         p.countdown_sec = 7;
         p.lock_input_during_group_playback = true;
+        p.stream_show = cw_core::StreamShow::ByLetter;
         p.paddle_swap = true;
         p.paddle_keys_by_place = false;
         p.keyer_mode = cw_core::KeyerMode::Ultimatic;
