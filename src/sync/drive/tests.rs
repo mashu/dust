@@ -289,3 +289,60 @@ fn two_devices_sync_through_drives_api() {
     }
     assert!(asked.get() > 0);
 }
+
+/// A request Drive turns away for now is sent again after a while, and the
+/// sync goes on: busy, or asked too often. One it keeps turning away is
+/// given up, and one that makes a file is sent once, since a file made
+/// after all would be made twice. Each ended the sync at the first such
+/// answer, a first sync of a long history to start over.
+#[test]
+fn a_request_turned_away_for_now_is_sent_again() {
+    use super::fake::failure;
+    crate::testing::run(|| async {
+        let fake = FakeDrive::taking("t");
+        let auth = FakeAuth::signed_in(&["t"]);
+        let drive = drive(&fake, &auth);
+        let id = drive
+            .create("dust-p-1", b"held".to_vec())
+            .await
+            .expect("made");
+        let busy = || failure(503, "backendError", "Backend Error");
+        let often = || failure(403, "userRateLimitExceeded", "Rate Limit Exceeded");
+        let asked = |fake: &FakeDrive| fake.asked.borrow().len();
+
+        let before = asked(&fake);
+        fake.turned_away.borrow_mut().extend([busy(), often()]);
+        let began = crate::time::mono_ms();
+        assert_eq!(drive.get(&id).await.as_deref(), Ok(b"held".as_slice()));
+        assert_eq!(asked(&fake) - before, 3, "sent again twice");
+        assert_eq!(crate::time::mono_ms() - began, 3_000, "after a while");
+
+        // Turned away four times running: given up, as Drive said it.
+        let before = asked(&fake);
+        fake.turned_away
+            .borrow_mut()
+            .extend([busy(), busy(), busy(), busy()]);
+        let given_up = drive.get(&id).await;
+        assert!(
+            matches!(&given_up, Err(RemoteError::Failed(why)) if why.contains("503")),
+            "{given_up:?}"
+        );
+        assert_eq!(asked(&fake) - before, 4);
+
+        // A refusal that does not pass is not sent again.
+        let before = asked(&fake);
+        fake.turned_away
+            .borrow_mut()
+            .push_back(failure(403, "storageQuotaExceeded", "Full"));
+        assert_eq!(drive.get(&id).await, Err(RemoteError::Full));
+        assert_eq!(asked(&fake) - before, 1);
+
+        // Nor is one that makes a file.
+        let before = asked(&fake);
+        fake.turned_away.borrow_mut().push_back(busy());
+        let made = drive.create("dust-p-2", b"more".to_vec()).await;
+        assert!(matches!(made, Err(RemoteError::Failed(_))), "{made:?}");
+        assert_eq!(asked(&fake) - before, 1);
+        assert_eq!(fake.names(), ["dust-p-1"]);
+    });
+}

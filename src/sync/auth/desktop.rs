@@ -14,7 +14,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -117,6 +117,9 @@ struct Refused {
     error: String,
 }
 
+/// The most connections answered at once ([`wait_for_browser`]).
+const ANSWERING_MOST: usize = 16;
+
 /// What the browser brought back.
 #[derive(Debug, PartialEq, Eq)]
 enum Brought {
@@ -138,6 +141,7 @@ fn wait_for_browser(
     // some it sends nothing on, ahead of need, and none of them may keep
     // the one bringing the answer waiting.
     let (heard, hearing) = std::sync::mpsc::channel();
+    let answering = Arc::new(AtomicUsize::new(0));
     let until = Instant::now() + WAIT;
     while Instant::now() < until {
         if stop.load(Ordering::Relaxed) {
@@ -147,12 +151,19 @@ fn wait_for_browser(
             return Ok(brought);
         }
         match listener.accept() {
+            // No more at once than a browser opens: whatever else on this
+            // computer keeps opening them gets no thread each for it. One
+            // past that is shut unanswered, and a browser asks again.
+            Ok(_) if answering.load(Ordering::Relaxed) >= ANSWERING_MOST => {}
             Ok((stream, _)) => {
                 let (heard, state) = (heard.clone(), state.to_string());
+                let answering = Arc::clone(&answering);
+                answering.fetch_add(1, Ordering::Relaxed);
                 std::thread::spawn(move || {
                     if let Some(brought) = answer_browser(stream, &state) {
                         let _ = heard.send(brought);
                     }
+                    answering.fetch_sub(1, Ordering::Relaxed);
                 });
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {

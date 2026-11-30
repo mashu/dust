@@ -57,7 +57,7 @@ pub use place::filter_capacity;
 pub(crate) use record::LAYOUT;
 pub(crate) use record::tells_speed;
 pub use record::{ContestRun, QsoRecord, RunErrors, RunQso, RunSummary, StoredLog};
-pub use score::{ContestScore, MyStation, Placed, Rates, ScoredQso, Tally, contest_score, rate_at};
+pub use score::{ContestScore, MyStation, Placed, ScoredQso, Tally, contest_score, rate_at};
 pub use source::CallSource;
 pub use turn::{Fade, MONITOR_LEVEL, Segment, Turn, plan_turn};
 

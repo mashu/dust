@@ -1235,11 +1235,19 @@ impl AppCtx {
                 });
             }
             Err(failed) => {
+                // Another account's drive: sync stays on, and its sign-in is
+                // forgotten, so the next asks which account, and none is
+                // made again unasked with what signs in to this one.
+                let other_account = failed == SyncFailed::OtherAccount;
+                if other_account {
+                    link.auth.forget();
+                    state.sign_in = None;
+                }
                 self.keep_synced(epoch, &base, state).await;
                 let signed_out = failed == SyncFailed::Remote(RemoteError::SignIn);
                 self.change_on_status(|_, syncing, problem, needs| {
                     *syncing = false;
-                    *needs = signed_out;
+                    *needs = signed_out || other_account;
                     *problem = (!signed_out).then(|| failed.told());
                 });
             }
@@ -1735,6 +1743,12 @@ impl<F: Fn() -> bool> Remote for WhileCurrent<'_, F> {
 
     fn delete(&self, id: &str) -> Pending<Result<(), RemoteError>> {
         self.ask(|remote| remote.delete(id))
+    }
+
+    /// Asked as it is: it changes nothing, and an answer that comes once
+    /// sync is off is kept nowhere.
+    fn account(&self) -> Pending<Option<String>> {
+        self.remote.account()
     }
 }
 

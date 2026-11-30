@@ -24,10 +24,16 @@ use crate::persist::record::Pending;
 /// in `src/app.rs` checks).
 pub(crate) const FILES: &str = "https://www.googleapis.com/drive/v3/files";
 pub(crate) const UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3/files";
+/// Who is signed in, as Drive knows them: on the same host as the files.
+const ABOUT: &str = "https://www.googleapis.com/drive/v3/about";
 /// The folder's name to Drive.
 const APP_FOLDER: &str = "appDataFolder";
 /// The most files Drive lists at once.
 const PAGE_SIZE: &str = "1000";
+/// How long each further try of a request waits, where Drive said it was
+/// busy or asked too often ([`passing`]): three more tries, some seven
+/// seconds in all, before the sync is given up for this time.
+const TRY_AGAIN_MS: [u32; 3] = [1_000, 2_000, 4_000];
 
 /// The app data folder of the user signed in with `auth`.
 pub struct Drive {
@@ -45,22 +51,34 @@ impl Drive {
     /// token got once the sign-in was forgotten since the request began,
     /// as `began` counts it ([`Counted::forgotten`]): sync turned off, and
     /// maybe on anew with another account, whose drive it must not reach.
+    ///
+    /// A request Drive turns away for now, busy or asked too often
+    /// ([`passing`]), is sent again after a while ([`TRY_AGAIN_MS`]), unless
+    /// it makes a file: one made after all, its answer lost, would be made
+    /// twice by another try. Without it, one such answer among the hundreds
+    /// of requests of a first sync ended the sync, to start over.
     async fn send(
         &self,
         began: u64,
         make: impl Fn(&str) -> Request,
     ) -> Result<Response, RemoteError> {
         let mut fresh = false;
+        let mut waits = TRY_AGAIN_MS.iter();
         loop {
             let token = self.auth.token(fresh).await.map_err(signed_out)?;
             if self.auth.forgotten() != began {
                 return Err(RemoteError::SignIn);
             }
-            let answer = self
-                .http
-                .send(make(&token))
-                .await
-                .map_err(RemoteError::Failed)?;
+            let request = make(&token);
+            let again = request.method != "POST";
+            let answer = self.http.send(request).await.map_err(RemoteError::Failed)?;
+            if again
+                && passing(&answer)
+                && let Some(&wait) = waits.next()
+            {
+                crate::time::sleep_ms(wait).await;
+                continue;
+            }
             match read(answer) {
                 Err(RemoteError::SignIn) if !fresh => fresh = true,
                 read => return read,
@@ -95,6 +113,24 @@ struct FailureBody {
 struct FailureReason {
     #[serde(default)]
     reason: String,
+}
+
+/// Whether `answer` is a refusal that passes: Drive busy or failing for the
+/// moment (500, 502, 503, 504), or asked too often (429, or 403 for a rate
+/// limit), as its guide says to try again after.
+fn passing(answer: &Response) -> bool {
+    match answer.status {
+        429 | 500 | 502 | 503 | 504 => true,
+        403 => serde_json::from_slice::<Failure>(&answer.body).is_ok_and(|failure| {
+            failure.error.errors.iter().any(|reason| {
+                matches!(
+                    reason.reason.as_str(),
+                    "rateLimitExceeded" | "userRateLimitExceeded"
+                )
+            })
+        }),
+        _ => false,
+    }
 }
 
 /// What `answer` says: itself, where it is a success; otherwise why not.
@@ -157,6 +193,18 @@ struct Made {
     id: String,
 }
 
+/// Who is signed in, as Drive writes it.
+#[derive(Deserialize)]
+struct About {
+    user: AboutUser,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AboutUser {
+    permission_id: String,
+}
+
 fn bearer(token: &str) -> String {
     format!("Bearer {token}")
 }
@@ -194,6 +242,25 @@ fn multipart(name: &str, bytes: &[u8]) -> Option<(String, Vec<u8>)> {
 }
 
 impl Remote for Rc<Drive> {
+    /// The account's id among Drive's permissions: the same for as long as
+    /// the account is, and no address or name. None where Drive does not
+    /// say, whatever the reason.
+    fn account(&self) -> Pending<Option<String>> {
+        let drive = Rc::clone(self);
+        let began = drive.auth.forgotten();
+        let url = format!("{ABOUT}?{}", query(&[("fields", "user(permissionId)")]));
+        Box::pin(async move {
+            let answer = drive
+                .send(began, |token| {
+                    Request::new("GET", url.clone()).header("Authorization", bearer(token))
+                })
+                .await
+                .ok()?;
+            let about: About = serde_json::from_slice(&answer.body).ok()?;
+            (!about.user.permission_id.is_empty()).then_some(about.user.permission_id)
+        })
+    }
+
     fn list(&self) -> Pending<Result<Vec<RemoteFile>, RemoteError>> {
         let drive = Rc::clone(self);
         let began = drive.auth.forgotten();

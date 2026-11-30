@@ -70,7 +70,7 @@ pub use contest::{
     ContestView, EntryField, Esm, ExchangeState, FAREWELLS, Fade, Field, Fields, Fill, Form,
     GREETING_HOUR, HeardQsos, HeardTurn, LogRow, MONITOR_LEVEL, MessagePart, Multiplier, MyStation,
     Odd, OddsCard, OpKey, PauseWhy, PerSide, Placed, Points, QsoCheck, QsoError, QsoRecord,
-    QsoState, QsoText, Rates, ReadField, Reading, RowStatus, RunClock, RunErrors, RunQso, RunStyle,
+    QsoState, QsoText, ReadField, Reading, RowStatus, RunClock, RunErrors, RunQso, RunStyle,
     RunSummary, SPRINT_SERIALS, STYLE_EVEN, ScoredQso, Scoring, Segment, Sender, SerialFit,
     SerialModel, ShownText, Side, Sides, StoredLog, Styles, Tally, TuCall, Turn, WPX_SERIALS,
     check_qso, contest_score, corner_shares, cut_power, cut_serial, cut_zone, esm, filter_capacity,

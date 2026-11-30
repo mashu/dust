@@ -168,6 +168,7 @@ impl SyncState {
             device: theirs.device.clone(),
             key: theirs.key.clone(),
             keyring: theirs.keyring.clone(),
+            account: theirs.account.clone().or_else(|| self.account.clone()),
             sign_in: sign_in.clone(),
             last: self.last.max(theirs.last),
             read,

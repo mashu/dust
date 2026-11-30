@@ -1333,21 +1333,29 @@ These cannot be amended:
 | `persist/files.rs` (`begin_journal`) | A restore of many sessions failed on a volume that takes no file locks, which the store's own locks allow for. | The journal is written unlocked there; a restore cut short on such a volume goes untold. | none: no such volume here |
 | `persist/desktop.rs` (`save_sync`) | Turning sync off removed `sync.json`, which holds the key and the refresh token, without making the folder durable. | The folder is synced after the removal. | none: a wait on the disk |
 | `sync/run.rs` (`sync_settings`) | A settings file in the drive that would not open was counted at every sync for as long as it lay there. | Told of once, by the drive's id of it (`SyncState::settings_unopened`), and still tried at each sync. | `a_settings_file_that_will_not_open_is_told_of_once` |
-| `sync/run.rs` (`SyncFailed::told`) | Signing in with a different Google account ends sync with a message saying the copy was deleted or begun anew. | The messages name the other account as a cause. Sync still ends: see below. | none: wording |
+| `sync/run.rs`, `sync/drive.rs` | Signing in with a different Google account ended sync and dropped its key, with a message saying the copy was deleted or begun anew. | The account the keyring was found in is noted (`SyncState::account`, Drive's `about`), and another account's drive leaves sync on, asking for that account to be signed in (`SyncFailed::OtherAccount`). Where Drive does not name the account, sync ends as before, and the messages name the other account as a cause. | `another_accounts_drive_leaves_sync_on`; Drive's own answer is not tried here |
 | `ui/training.rs` (`AnswerBox`) | A box not taking typing kept every key, Tab and the browser's shortcuts among them, so the keyboard could not leave it while a group was sent with the lock on. | Keys that type nothing are left to the page. | `a_locked_answer_box_lets_the_keys_that_type_nothing_through` |
 | `ui/render_tests.rs` | `typing_is_refused_while_the_group_is_still_being_sent` could not fail: it looked for text its harness never drew. | The harness draws what was typed, and the test asks whether each key was kept. | seen to fail with the guard removed |
 | `cw-core` | `session_history`, `RunClock::is_paused` and `From<Vec<SessionResult>> for StoredHistory` were used by tests alone; two doc comments were wrong (`settle_clock_ahead`, `lib.rs`). | The first is a test helper now, the second is gone, the third is `#[cfg(test)]`; the comments say what the code does. | — |
 | `sync/seal.rs` | The sealing had round-trip tests only: a change that broke what drives hold already would have passed. | A keyring, a name and a sealed file made with other libraries (argon2-cffi, libsodium) are opened. | `what_a_drive_holds_already_still_opens` |
 | `ci.yml`, `README.md` | `actions/setup-node` was the one action pinned by tag; the README's package list lacked `pkg-config` and `libxdo-dev`. | Pinned by commit; listed. | — |
 
-Each test named was seen to fail with its fix taken out.
+| `sync/drive.rs` (`Drive::send`) | One 429, 5xx or rate-limit 403 ended the sync, a first sync of a long history to start over. | A request that makes no file is sent again after 1, 2 and 4 seconds. | `a_request_turned_away_for_now_is_sent_again` |
+| `sync/state.rs`, `sync/http.rs` | `SyncState` and `Request` showed the key, the refresh token and the bearer token under `Debug`. | Written out by hand, without them. | `what_is_secret_is_never_shown` |
+| `sync/auth/desktop.rs` | The sign-in's listener answered every connection on a thread of its own, with no limit. | Sixteen at once. | none |
+| `ui/training.rs` (`Keypad`) | One latch for every key: a finger that slid off a key had the next click, on any key, dropped. | The latch holds the key pressed. | `a_click_on_another_key_after_a_finger_slid_off_one_still_types` |
+| `ui/contest.rs` | Space was taken with Ctrl, Alt or the system's key held. | Left to the system then. | none |
+| `cw-core` (`session.rs`) | A stored session without `avgResponseMs`, which nothing reads, was taken for damaged. | Read without it. | in `a_save_with_no_score_reads` |
+| `cw-core` (`alignment.rs`) | `speed_tally` counted what was lost back from the end of a group it had not cut as the alignment cuts it (over 256 characters). | Cut alike. | none |
+| `cw-core` (`contest/score.rs`) | `Rates`, `ContestScore::rates`, `ScoredQso::at_ms` and `contest_score`'s `run_ms` were read by tests alone. | Gone; a run's rate is `run_rate`. | — |
+
+Each test named was seen to fail with its fix taken out, but for the last five rows' and the account's, which were written with their fixes.
 
 **Left, with the reason.**
 
-- *A different Google account still ends sync.* Keeping sync on needs the account's identity kept at turn-on and checked at sign-in, which is a request to Google that cannot be tried here.
-- *No retry or resume in sync.* Any 429 or 5xx fails the sync, and a first sync that fails starts over. It needs a typed transport error (§2.4) first.
-- *Test-only items still exported from `cw-core`:* `first_key_late_ms` and `SessionResult::empty_for_test` are used by the app's tests, which cannot reach a `#[cfg(test)]` item of another crate; `Rates::last_5_min` and `best_5_min`, with `ScoredQso::at_ms` and `contest_score`'s `run_ms`, are read by tests alone, and taking them out changes four signatures and some forty call sites.
-- *Latent or cosmetic:* the audio retry's thread-locals on Android; no cap on what a local pack inflates to; Space taken with any modifier on the run screen; the keypad's one latch for every key; `MainActivity`'s sign-in fields lost if the activity is made anew; the machine's guess at the app's retry window.
+- *A first sync does not resume.* One that fails past its retries starts over: what it read is noted only once all of it is stored.
+- *Test-only items still exported from `cw-core`:* `first_key_late_ms` and `SessionResult::empty_for_test` are used by the app's tests, which cannot reach a `#[cfg(test)]` item of another crate.
+- *Latent or cosmetic:* the audio retry's thread-locals on Android (made the process's, the tests that share a thread each would share them); no cap on what a local pack inflates to (no build writes one, and a cap may cut what a later build packs); `MainActivity`'s sign-in fields lost if the activity is made anew (Kotlin, not compiled here); the machine's guess at the app's retry window; Esc after Wipe under Show copy, and a run's end timer fired early, neither traced to a failure.
 - *Structure and tests:* the god objects of §2.2; flags standing for states in sync and restore; the substring and source-text assertions of the render and page tests; no test of the web audio backend.
 
 ## Appendix A: examined and found sound

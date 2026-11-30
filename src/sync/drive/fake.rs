@@ -28,6 +28,12 @@ pub struct FakeDrive {
     pub full: Cell<bool>,
     /// Every request, as `METHOD url`.
     pub asked: RefCell<Vec<String>>,
+    /// Whose drive it is, as it says when asked: nothing, and a refusal,
+    /// unless a test has it say.
+    pub account: RefCell<Option<String>>,
+    /// What the next requests are answered with instead, in order: Drive
+    /// busy, or asked too often.
+    pub turned_away: RefCell<std::collections::VecDeque<Response>>,
 }
 
 fn json(status: u16, value: serde_json::Value) -> Response {
@@ -37,7 +43,7 @@ fn json(status: u16, value: serde_json::Value) -> Response {
     }
 }
 
-fn failure(status: u16, reason: &str, message: &str) -> Response {
+pub fn failure(status: u16, reason: &str, message: &str) -> Response {
     json(
         status,
         serde_json::json!({
@@ -72,7 +78,16 @@ impl FakeDrive {
         if !token.is_some_and(|token| self.tokens.borrow().iter().any(|held| held == token)) {
             return failure(401, "authError", "Invalid Credentials");
         }
+        if let Some(instead) = self.turned_away.borrow_mut().pop_front() {
+            return instead;
+        }
         let (path, asked) = request.url.split_once('?').unwrap_or((&request.url, ""));
+        if path.ends_with("/drive/v3/about") {
+            return match &*self.account.borrow() {
+                Some(id) => json(200, serde_json::json!({ "user": { "permissionId": id } })),
+                None => failure(403, "insufficientPermissions", "Insufficient Permission"),
+            };
+        }
         let asked: BTreeMap<String, String> = parse_query(asked).into_iter().collect();
         let files_at = "https://www.googleapis.com/drive/v3/files";
         let upload_at = "https://www.googleapis.com/upload/drive/v3/files";

@@ -54,6 +54,12 @@ pub trait Remote {
     /// Put `bytes` in the file `id` in place of what it held.
     fn update(&self, id: &str, bytes: Vec<u8>) -> Pending<Result<(), RemoteError>>;
     fn delete(&self, id: &str) -> Pending<Result<(), RemoteError>>;
+    /// Whose folder it is, as the drive names the account signed in: none
+    /// where it does not say, or could not be asked just now. Only ever
+    /// compared with what the same folder said before.
+    fn account(&self) -> Pending<Option<String>> {
+        crate::persist::record::done(None)
+    }
 }
 
 #[cfg(test)]
@@ -85,6 +91,9 @@ mod memory {
         /// Every file made from now on is made, but the answer is lost on
         /// its way back: the request fails as one cut off then does.
         pub answer_lost: Cell<bool>,
+        /// Whose folder it says it is ([`Remote::account`]): nothing,
+        /// unless a test has it say.
+        pub account: RefCell<Option<String>>,
         /// How many times each was asked.
         pub lists: Cell<usize>,
         pub gets: Cell<usize>,
@@ -131,6 +140,10 @@ mod memory {
     }
 
     impl Remote for MemoryRemote {
+        fn account(&self) -> Pending<Option<String>> {
+            done(self.account.borrow().clone())
+        }
+
         fn list(&self) -> Pending<Result<Vec<RemoteFile>, RemoteError>> {
             self.lists.set(self.lists.get() + 1);
             if let Some(refused) = self.refused() {

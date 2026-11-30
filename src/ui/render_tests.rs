@@ -5654,6 +5654,25 @@ mod interactions {
         });
     }
 
+    /// A finger that slid off the key it went down on sends no click for
+    /// it: the next key pressed with no finger, a keyboard's Enter on it
+    /// say, still types. Its click was taken for the finger's own, and
+    /// dropped.
+    #[test]
+    fn a_click_on_another_key_after_a_finger_slid_off_one_still_types() {
+        crate::testing::run(|| async {
+            let mut ui = Ui::new(KeypadHarness, ());
+            ui.touch_down("key-k");
+            assert!(box_shows(&ui, "K"), "{}", ui.input_tag("group-input-0"));
+            ui.click("key-x");
+            assert!(box_shows(&ui, "KX"), "{}", ui.input_tag("group-input-0"));
+            // A tap is still one key.
+            ui.click("key-delete");
+            ui.tap("key-m");
+            assert!(box_shows(&ui, "KM"), "{}", ui.input_tag("group-input-0"));
+        });
+    }
+
     /// Space skips a character not caught: the keypad's Space key and a
     /// keyboard's Space alike put the skip in its place, the box shows it,
     /// and a group with its places all filled goes to the session at once.

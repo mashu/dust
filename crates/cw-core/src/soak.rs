@@ -2540,7 +2540,6 @@ fn soak_contest_runs(style: RunStyle) {
             .iter()
             .filter_map(|row| match &row.status {
                 RowStatus::Checked(check) => Some(ScoredQso {
-                    at_ms: row.at_ms,
                     call: &row.call,
                     fields: &row.fields,
                     check,
@@ -2571,7 +2570,7 @@ fn soak_contest_runs(style: RunStyle) {
         }
         match rules.scoring {
             Some(scoring) => {
-                let live = contest_score(&scoring, &run.me(), &checks, run.run_ms);
+                let live = contest_score(&scoring, &run.me(), &checks);
                 let stored = run.score(&result.groups).expect("a stored run scores");
                 assert_eq!(
                     stored, live,

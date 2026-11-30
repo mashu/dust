@@ -1035,6 +1035,11 @@ impl SessionTiming {
 /// character.
 const NO_ANSWERS_MS: f64 = 1_000.0;
 
+/// What a stored session with no average written reads as.
+fn no_answers_ms() -> f64 {
+    NO_ANSWERS_MS
+}
+
 /// The average of a session's answer times a character, its `groups` timed
 /// as `timings` say, as older builds show it
 /// ([`crate::SessionResult::avg_response_ms`]).
@@ -1465,6 +1470,8 @@ struct StoredSession {
     letter_accuracy: LettersRead,
     #[serde(default)]
     inserted: BTreeMap<char, u32>,
+    /// Nothing here reads it: a save with none is no session lost.
+    #[serde(default = "no_answers_ms")]
     avg_response_ms: f64,
     total_chars: u32,
     /// Worked out again as a session is read ([`SessionResult::points`]),
@@ -2082,8 +2089,15 @@ mod tests {
         assert_eq!(read.groups, today.groups);
         assert_eq!(read.points(), today.score);
         json.as_object_mut().expect("a session").remove("score");
-        let read: SessionResult = serde_json::from_value(json).expect("no score reads");
+        let read: SessionResult = serde_json::from_value(json.clone()).expect("no score reads");
         assert_eq!(read.points(), today.score);
+        // Nor is one with no average answer time, which nothing reads: the
+        // whole session was taken for damaged without it.
+        json.as_object_mut()
+            .expect("a session")
+            .remove("avgResponseMs");
+        let read: SessionResult = serde_json::from_value(json).expect("no average reads");
+        assert_eq!(read.groups, today.groups);
     }
 
     #[test]

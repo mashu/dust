@@ -164,6 +164,10 @@ pub enum SyncFailed {
     Replaced,
     /// What this device keeps of the key does not read.
     NoKey,
+    /// The drive is another Google account's than the one sync was turned
+    /// on with, and holds nothing of this sync, or another's: sync stays
+    /// on, for the account it was turned on with to be signed in again.
+    OtherAccount,
 }
 
 impl From<RemoteError> for SyncFailed {
@@ -183,6 +187,7 @@ impl SyncFailed {
             // here says whose drive it was.
             Self::Gone => "No synced copy was found in this Google Drive, so sync is off here: it was deleted, or you signed in with a different Google account than the one sync was turned on with. Turn it on again, signed in with that account, to sync.".into(),
             Self::Replaced => "This Google Drive holds a sync with another key, so sync is off here: it was begun anew from another device, or you signed in with a different Google account. Turn it on again with the passphrase chosen for it.".into(),
+            Self::OtherAccount => "You signed in with a different Google account than the one sync was turned on with. Sign in again with that account to go on syncing.".into(),
             Self::NoKey => "The key for sync kept here could not be read, so sync is off here. Turn it on again with your passphrase.".into(),
         }
     }
@@ -316,12 +321,27 @@ pub async fn sync_once_with(
     let key = DataKey::from_hex(&state.key).ok_or(SyncFailed::NoKey)?;
     let keys = Keys::of(&key);
     let files = remote.list().await?;
-    match first_keyring(&files) {
-        None => return Err(SyncFailed::Gone),
+    let ended = match first_keyring(&files) {
+        None => Some(SyncFailed::Gone),
         Some(keyring) if !state.keyring.is_empty() && keyring.id != state.keyring => {
-            return Err(SyncFailed::Replaced);
+            Some(SyncFailed::Replaced)
         }
-        Some(_) => {}
+        Some(_) => None,
+    };
+    match ended {
+        // The drive of another account than the one whose drive held the
+        // keyring holds none of this sync, which is neither gone nor begun
+        // anew for it: signing in with another account, as a browser asks
+        // every hour, ended sync here and dropped its key.
+        Some(ended) => {
+            return Err(match (&state.account, remote.account().await) {
+                (Some(known), Some(now)) if *known != now => SyncFailed::OtherAccount,
+                _ => ended,
+            });
+        }
+        // Whose drive it is, noted once the keyring is found in it.
+        None if state.account.is_none() => state.account = remote.account().await,
+        None => {}
     }
     let mut synced = Synced::default();
 
