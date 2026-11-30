@@ -576,6 +576,17 @@ behind others. **Floating window** opens a small window that shows each group
 after it is sent, with its speed and the few before it. Closing the main
 window closes it too.
 
+On the Listen screen itself, **Show a stream's groups** chooses when a
+group's characters appear, kept with the settings (`playback.streamShow`):
+**After each group**, once it has been sent, to copy by ear and then check;
+**As it plays**, from the moment it starts, to read along; or **Letter by
+letter**, each just after it has sounded, as a flashcard turns. The group
+the stream is on stands large, a dot in the place of each character not
+shown yet, bright while it sounds. Sent, it dims and stays until the next
+starts, and the groups before it sit underneath, faded: what stands large
+is only ever the group heard now or just now, never one before it
+(`loop_stream`, in `src/playback.rs`).
+
 It has no title bar. Drag it to move it, and right-click it for the
 desktop's own window menu, the one a title bar would open: on GNOME choose
 **Always on Top**, on KDE **Keep Above Others**. Placed there, it stays above

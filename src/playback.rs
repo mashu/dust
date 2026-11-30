@@ -8,15 +8,16 @@ use std::rc::Rc;
 use cw_core::band::agc_timing;
 use cw_core::{
     AgcDecay, CALLSIGN_TIER_MAX, CharSamplingState, GroupSource, HeardTurn, LISTEN_LETTER_GAP_MS,
-    MonoMs, Sampler, Sender, SplitMix64, StationVoice, TrainingSettings, Transmission, VOLUME_MAX,
-    VOLUME_MIN, compute_after_group_gap_ms, compute_group_gap_for_wpm, generate_callsign,
-    generate_training_group, hear_qsos, plan_transmission, plan_turn, resolve_station,
+    MonoMs, Sampler, SendStart, Sender, SplitMix64, StationVoice, StreamShow, TrainingSettings,
+    Transmission, VOLUME_MAX, VOLUME_MIN, compute_after_group_gap_ms, compute_group_gap_for_wpm,
+    generate_callsign, generate_training_group, hear_qsos, plan_transmission, plan_turn,
+    resolve_station,
 };
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use crate::player::{AudioError, Lease, SendNews};
-use crate::state::{AppCtx, Dialogue, DialogueLine, HeardGroup, Preview};
+use crate::state::{AppCtx, Dialogue, DialogueLine, HeardGroup, Preview, StreamNow};
 use crate::time::{local_hour, mono_ms, seed_rng};
 
 /// How many sent groups the stream keeps on screen for a glance-back.
@@ -123,14 +124,29 @@ pub fn start_stream(ctx: AppCtx) {
     let AppCtx {
         settings,
         mut stream_heard,
+        mut stream_now,
         ..
     } = ctx;
     start_preview(ctx, Preview::Stream, |lease, first| {
         stream_heard.set(Vec::new());
+        stream_now.set(None);
         // Leaning on the same weak characters a session would.
         let sampler = ctx.sampler(&first, seed_rng());
         let held_back = PAGE_OUT_OF_SIGHT_DRAWS_NOTHING;
-        loop_stream(lease, settings, sampler, stream_heard, held_back)
+        async move {
+            let ended = loop_stream(
+                lease,
+                settings,
+                sampler,
+                stream_heard,
+                stream_now,
+                held_back,
+            )
+            .await;
+            // No group is on once it has stopped: those heard stay.
+            stream_now.set(None);
+            ended
+        }
     });
 }
 
@@ -523,6 +539,14 @@ async fn loop_band_preview(
 /// by a station of its own, drawn from the speed, tone and strength ranges
 /// in the settings as they are when it starts.
 ///
+/// The group it is on is kept in `now` from the moment it starts, with as
+/// many of its characters showing as the settings ask
+/// ([`StreamShow`]): none till it has been sent, all of them from the
+/// start, or each just after it has sounded. Sent, all of it shows, and it
+/// stands there, no longer sounding, until the next starts: what `now`
+/// holds is never a group before the one on, so the screen can tell the
+/// one heard now from those heard before.
+///
 /// With `held_back`, a group heard while the page is out of sight is shown
 /// only once it is back, with the next heard then: nothing is drawn
 /// meanwhile, so the stream waits on no page that draws nothing
@@ -532,10 +556,15 @@ async fn loop_stream(
     settings: Signal<TrainingSettings>,
     mut sampler: Sampler,
     mut heard: Signal<Vec<HeardGroup>>,
+    mut now: Signal<Option<StreamNow>>,
     held_back: bool,
 ) -> Result<(), AudioError> {
     let mut rng = SplitMix64::new(seed_rng());
     let mut waiting: Vec<HeardGroup> = Vec::new();
+    let unseen = move || held_back && crate::page_hidden::out_of_sight();
+    // Which group it is on, counted: a character of one before, due to
+    // show, shows nothing once the next has started.
+    let on = Rc::new(Cell::new(0u64));
     loop {
         let settings_now = settings.peek().clone().clamp();
         let mut voice = resolve_station(&settings_now, &mut rng);
@@ -552,8 +581,31 @@ async fn loop_stream(
         let call = Transmission::calling(&settings_now, group.clone(), voice, &mut rng, |rng| {
             generate_training_group(&settings_now, &mut CharSamplingState::default(), rng)
         });
-        // Sent as often as a session would send it, a word space apart.
-        let mut sent = lease.send(&call, &settings_now, |_| {}).await?;
+        let show = settings_now.playback.stream_show;
+        let length = group.chars().count();
+        on.set(on.get() + 1);
+        if !unseen() {
+            now.set(Some(StreamNow {
+                text: group.clone(),
+                shown: if show == StreamShow::AsItPlays {
+                    length
+                } else {
+                    0
+                },
+                sounding: true,
+            }));
+        }
+        // Sent as often as a session would send it, a word space apart: its
+        // characters turn up one by one in the first sending, and stay.
+        let by_letter = |news: SendNews<'_>| {
+            if let SendNews::Started(start) = news
+                && show == StreamShow::ByLetter
+                && !unseen()
+            {
+                show_by_letter(&lease, start, now, Rc::clone(&on), unseen);
+            }
+        };
+        let mut sent = lease.send(&call, &settings_now, by_letter).await?;
         for _ in 1..repeats.max(1) {
             lease
                 .sleep(compute_group_gap_for_wpm(
@@ -572,7 +624,15 @@ async fn loop_stream(
         // No more kept to show than are shown.
         let extra = waiting.len().saturating_sub(STREAM_HEARD_KEEP);
         waiting.drain(..extra);
-        if !(held_back && crate::page_hidden::out_of_sight()) {
+        if !unseen() {
+            now.set(Some(StreamNow {
+                text: waiting
+                    .last()
+                    .map(|group| group.text.clone())
+                    .unwrap_or_default(),
+                shown: length,
+                sounding: false,
+            }));
             heard.with_mut(|list| {
                 list.append(&mut waiting);
                 let extra = list.len().saturating_sub(STREAM_HEARD_KEEP);
@@ -586,6 +646,36 @@ async fn loop_stream(
             settings_now.playback.group_pause_sec,
         );
         lease.sleep(gap).await?;
+    }
+}
+
+/// Show each character of the group `now` holds just after it has sounded,
+/// as the send that just started says where each ends: a wait for each, on
+/// the lease, so none shows once the stream has stopped. One due after the
+/// next group has started shows nothing, as `on` counts on from the group
+/// it was set for, nor does any while the page is `unseen`.
+fn show_by_letter(
+    lease: &Lease,
+    start: &SendStart,
+    mut now: Signal<Option<StreamNow>>,
+    on: Rc<Cell<u64>>,
+    unseen: impl Fn() -> bool + Copy + 'static,
+) {
+    let heard_at = start.heard_at();
+    let asked = MonoMs(crate::time::mono_ms());
+    let group = on.get();
+    for (at, ends_ms) in start.char_ends_ms.iter().enumerate() {
+        let due = heard_at.plus(u64::from(*ends_ms)).since(asked);
+        let on = Rc::clone(&on);
+        lease.after(u32::try_from(due).unwrap_or(u32::MAX), move |_| {
+            if on.get() != group || unseen() {
+                return;
+            }
+            let mut held = now.write();
+            if let Some(held) = held.as_mut().filter(|held| held.sounding) {
+                held.shown = held.shown.max(at + 1);
+            }
+        });
     }
 }
 
@@ -1076,7 +1166,14 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
+                loop_stream(
+                    lease,
+                    h.ctx.settings,
+                    sampler(&h, &[]),
+                    heard,
+                    h.in_app(|| Signal::new(None)),
+                    false,
+                ),
             );
             h.pump();
             assert!(h.run_until(20_000, |h| h.texts().len() >= 3).await);
@@ -1110,7 +1207,14 @@ mod tests {
             crate::page_hidden::set_out_of_sight(true);
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, true),
+                loop_stream(
+                    lease,
+                    h.ctx.settings,
+                    sampler(&h, &[]),
+                    heard,
+                    h.in_app(|| Signal::new(None)),
+                    true,
+                ),
             );
             h.pump();
             assert!(h.run_until(60_000, |h| h.texts().len() >= 4).await);
@@ -1131,12 +1235,95 @@ mod tests {
             crate::page_hidden::set_out_of_sight(true);
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
+                loop_stream(
+                    lease,
+                    h.ctx.settings,
+                    sampler(&h, &[]),
+                    heard,
+                    h.in_app(|| Signal::new(None)),
+                    false,
+                ),
             );
             h.pump();
             assert!(h.run_until(60_000, |h| h.texts().len() >= 3).await);
             assert!(!heard.peek().is_empty());
             crate::page_hidden::set_out_of_sight(false);
+        });
+    }
+
+    /// What the stream shows of the group it is on, a step of the clock at
+    /// a time, for a stream that shows its groups as `show` says: the
+    /// group's text, how many of its characters show, and whether it
+    /// sounds, each time any of the three changed.
+    async fn shown_by(show: StreamShow) -> Vec<StreamNow> {
+        let mut h = Harness::new();
+        let mut settings = h.ctx.settings;
+        h.in_app(|| settings.write().playback.stream_show = show);
+        let lease = claim(&h);
+        let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
+        let now = h.in_app(|| Signal::new(None::<StreamNow>));
+        let stream = loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, now, false);
+        let _outcome = spawn_into(&h, stream);
+        h.pump();
+        let mut seen: Vec<StreamNow> = Vec::new();
+        for _ in 0..1_500 {
+            if let Some(held) = now.peek().clone()
+                && seen.last() != Some(&held)
+            {
+                seen.push(held);
+            }
+            if heard.peek().len() >= 3 {
+                break;
+            }
+            h.advance(20).await;
+        }
+        assert!(heard.peek().len() >= 3, "three groups sent: {seen:?}");
+        // Whatever is shown, the group on is never one before it: each
+        // group's states come together, and end with it sent, whole.
+        let groups: Vec<&str> = seen.iter().map(|held| held.text.as_str()).collect();
+        let mut order = groups.clone();
+        order.dedup();
+        let heard_texts: Vec<String> = heard.peek().iter().map(|g| g.text.clone()).collect();
+        assert_eq!(order[..3], heard_texts[..3], "{seen:?}");
+        h.app.player.release();
+        seen
+    }
+
+    /// The states of the first group of `seen`.
+    fn first_group(seen: &[StreamNow]) -> Vec<(usize, bool)> {
+        seen.iter()
+            .take_while(|held| held.text == seen[0].text)
+            .map(|held| (held.shown, held.sounding))
+            .collect()
+    }
+
+    /// A stream shows the group it is on as the settings ask: nothing of
+    /// it until it has been sent; all of it from the start; or each
+    /// character just after it has sounded, one at a time. Sent, it shows
+    /// whole and no longer sounds, until the next starts. The stream
+    /// showed only the last group sent, through the whole of the next, so
+    /// what stood large was never the group heard.
+    #[test]
+    fn a_stream_shows_the_group_it_is_on_as_the_settings_ask() {
+        run(|| async {
+            let after = shown_by(StreamShow::AfterGroup).await;
+            let length = after[0].text.chars().count();
+            assert_eq!(first_group(&after), [(0, true), (length, false)]);
+
+            let with_it = shown_by(StreamShow::AsItPlays).await;
+            let length = with_it[0].text.chars().count();
+            assert_eq!(first_group(&with_it), [(length, true), (length, false)]);
+
+            let by_letter = shown_by(StreamShow::ByLetter).await;
+            let length = by_letter[0].text.chars().count();
+            // One at a time, from none: the last turns up as the group
+            // ends, and may be seen only with it sent.
+            let mut turned: Vec<(usize, bool)> = (0..length).map(|shown| (shown, true)).collect();
+            turned.push((length, false));
+            let mut seen = first_group(&by_letter);
+            seen.retain(|state| *state != (length, true));
+            assert_eq!(seen, turned, "one character at a time");
+            assert!(length >= 2, "a group of more than one, to turn up in turn");
         });
     }
 
@@ -1157,7 +1344,14 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
+                loop_stream(
+                    lease,
+                    h.ctx.settings,
+                    sampler(&h, &[]),
+                    heard,
+                    h.in_app(|| Signal::new(None)),
+                    false,
+                ),
             );
             h.pump();
             assert!(h.run_until(120_000, |h| h.texts().len() >= 6).await);
@@ -1200,7 +1394,14 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
+                loop_stream(
+                    lease,
+                    h.ctx.settings,
+                    sampler(&h, &[]),
+                    heard,
+                    h.in_app(|| Signal::new(None)),
+                    false,
+                ),
             );
             h.pump();
             assert!(h.run_until(120_000, |h| h.texts().len() >= 6).await);
@@ -1251,7 +1452,14 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let _outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &sessions), heard, false),
+                loop_stream(
+                    lease,
+                    h.ctx.settings,
+                    sampler(&h, &sessions),
+                    heard,
+                    h.in_app(|| Signal::new(None)),
+                    false,
+                ),
             );
             h.pump();
             assert!(h.run_until(240_000, |h| h.texts().len() >= 60).await);
@@ -1315,7 +1523,14 @@ mod tests {
             let heard = h.in_app(|| Signal::new(Vec::<HeardGroup>::new()));
             let outcome = spawn_into(
                 &h,
-                loop_stream(lease, h.ctx.settings, sampler(&h, &[]), heard, false),
+                loop_stream(
+                    lease,
+                    h.ctx.settings,
+                    sampler(&h, &[]),
+                    heard,
+                    h.in_app(|| Signal::new(None)),
+                    false,
+                ),
             );
             h.pump();
             assert!(h.run_until(20_000, |_| outcome.borrow().is_some()).await);

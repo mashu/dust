@@ -2346,6 +2346,28 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
   border-color: var(--line-strong);
   background: var(--surface);
 }
+/* The stream's groups heard before the one on: faded, the older the more,
+   so none is taken for the one sounding. */
+.listen-heard-item { opacity: 0.55; }
+.listen-heard-item.latest { opacity: 0.85; }
+/* The group the stream is on. Bright while it sounds; once sent it dims,
+   and stands so until the next starts. A dot holds the place of each
+   character still to come. */
+.listen-now {
+  display: flex;
+  justify-content: center;
+  gap: 0.06em;
+  min-height: 1em;
+  transition: opacity 0.4s ease, color 0.4s ease;
+}
+.listen-now.sounding { color: var(--copper-deep); }
+.listen-now.sent { opacity: 0.5; }
+.listen-now-char { transition: opacity 0.25s ease; }
+.listen-now-char.unheard { opacity: 0.3; }
+.listen-show { margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .listen-now, .listen-now-char { transition: none; }
+}
 
 .paddle-practice {
   display: flex;

@@ -353,6 +353,8 @@ fn ListenRoute() -> Element {
     let ctx = use_context::<AppCtx>();
     let on_play = use_callback(move |chars| playback::start_letters(ctx, chars));
     let on_stream = use_callback(move |()| playback::start_stream(ctx));
+    let mut settings = ctx.settings;
+    let on_show = use_callback(move |show| settings.write().playback.stream_show = show);
     let on_hear = use_callback(move |()| playback::start_qsos(ctx));
     let mut dialogue = ctx.dialogue;
     let on_put_away = use_callback(move |()| dialogue.set(None));
@@ -390,6 +392,8 @@ fn ListenRoute() -> Element {
             playing: preview.is_letters(),
             streaming: preview.is_stream(),
             heard: ctx.stream_heard.read().clone(),
+            now: ctx.stream_now.read().clone(),
+            on_show,
             hearing: preview.is_qsos(),
             dialogue: ctx.dialogue.read().clone(),
             on_play,

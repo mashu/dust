@@ -12,7 +12,7 @@ pub use answer::{AnswerOutbox, TypedAnswer};
 pub use entry::{ContestEntry, typed_len_max};
 pub use keep::{keep_and_show, keep_cut_off, settle_level};
 pub use live::{Live, LiveContest, LiveSession};
-pub use preview::{Dialogue, DialogueLine, HeardGroup, Preview};
+pub use preview::{Dialogue, DialogueLine, HeardGroup, Preview, StreamNow};
 pub use sync::SyncStatus;
 
 use std::cell::RefCell;
@@ -198,6 +198,9 @@ pub struct AppCtx {
     pub preview: Signal<Preview>,
     /// The groups the stream has sent, newest last.
     pub stream_heard: Signal<Vec<HeardGroup>>,
+    /// The group the stream is on, and how much of it shows: none while no
+    /// stream plays.
+    pub stream_now: Signal<Option<StreamNow>>,
     /// What Hear a QSO has played, as far as it has been heard: kept once it
     /// ends, until something else plays or the screen is left.
     pub dialogue: Signal<Option<Dialogue>>,
@@ -345,6 +348,7 @@ impl AppCtx {
                 toasts: Toasts::new(),
                 preview: Signal::new(Preview::Idle),
                 stream_heard: Signal::new(Vec::new()),
+                stream_now: Signal::new(None),
                 dialogue: Signal::new(None),
                 answer: AnswerOutbox::new(),
                 entry: ContestEntry::new(),
@@ -2700,6 +2704,7 @@ impl AppCtx {
         self.app().player.release();
         self.preview.set(Preview::Idle);
         self.stream_heard.set(Vec::new());
+        self.stream_now.set(None);
         self.dialogue.set(None);
         self.screen.set(to);
     }
