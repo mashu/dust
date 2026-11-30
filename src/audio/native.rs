@@ -5,6 +5,7 @@
 
 mod state;
 
+#[cfg(not(target_os = "android"))]
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
