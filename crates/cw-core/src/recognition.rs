@@ -446,7 +446,8 @@ pub fn copy_times(sent: &str, received: &str, times: &CharTimes) -> Vec<Option<u
 /// How long after a group had ended, its last character gone to the
 /// output and on to you, its first key came: what a group typed after it
 /// was sent says of when you started. Negative for a first key while it
-/// still sounded; none without one.
+/// still sounded; none without one. For tests, the app's among them.
+#[cfg(any(test, feature = "test-fixtures"))]
 pub fn first_key_late_ms(times: &CharTimes) -> Option<i64> {
     let first = first_key(times)?;
     let heard = i64::from(*times.ends.last()?) + i64::from(times.latency_ms);

@@ -54,14 +54,22 @@ private const val DRIVE_APPDATA = "https://www.googleapis.com/auth/drive.appdata
 private const val DRIVE_WAIT_MS = 10 * 60_000L
 
 class MainActivity : WryActivity() {
-    /// Each request's answer, by its number, with when it came, until the
-    /// app takes it. One the app gave up waiting for is let go as a later
-    /// answer comes, once it is older than the app waits for any.
-    private val driveAnswers = ConcurrentHashMap<Long, Pair<String, Long>>()
-    private val driveRequests = AtomicLong()
-    /// The request waiting on the user's answer in Play services' sheet,
-    /// 0 for none: one at a time, as its answer comes back to it alone.
-    @Volatile private var driveAsking = 0L
+    // The process's, not the activity's: Android makes the activity anew
+    // under Play services' sheet when it likes, and the answer then comes
+    // back to the new one, which must know the request it answers, count
+    // on from the last number, and hold what the app has yet to take.
+    companion object {
+        /// Each request's answer, by its number, with when it came, until
+        /// the app takes it. One the app gave up waiting for is let go as a
+        /// later answer comes, once it is older than the app waits for any.
+        private val driveAnswers = ConcurrentHashMap<Long, Pair<String, Long>>()
+        private val driveRequests = AtomicLong()
+        /// The request waiting on the user's answer in Play services'
+        /// sheet, 0 for none: one at a time, as its answer comes back to it
+        /// alone.
+        @Volatile private var driveAsking = 0L
+    }
+
     private lateinit var driveConsent: ActivityResultLauncher<IntentSenderRequest>
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -259,6 +259,22 @@ struct PackLine {
     s: String,
 }
 
+/// The most a pack is unpacked to, in bytes: far past any a build would
+/// write, and what keeps one damaged, or made to, from unpacking to more
+/// memory than the device has, at every launch.
+const PACK_UNPACKED_MAX: u64 = 256 * 1024 * 1024;
+
+/// The lines of `packed` that read, up to `most` bytes of it unpacked, and
+/// whether it held more than that: what lay past it is not read, and a
+/// line cut there does not read.
+fn pack_lines(packed: impl Read, most: u64) -> (Vec<PackLine>, bool) {
+    let mut unpacked = io::BufReader::new(packed.take(most.saturating_add(1)));
+    let lines = (unpacked.by_ref().lines().map_while(Result::ok))
+        .filter_map(|line| serde_json::from_str(&line).ok())
+        .collect();
+    (lines, unpacked.get_ref().limit() == 0)
+}
+
 /// A restore of many sessions at once, as it runs: its journal, held
 /// locked until the change is over.
 struct Journal {
@@ -638,11 +654,15 @@ impl HistoryFiles {
                 }
             };
             let mut ids = Vec::new();
-            let lines = io::BufReader::new(GzDecoder::new(pack)).lines();
-            for line in lines.map_while(Result::ok) {
-                let Ok(line) = serde_json::from_str::<PackLine>(&line) else {
-                    continue;
-                };
+            let (lines, cut) = pack_lines(GzDecoder::new(pack), PACK_UNPACKED_MAX);
+            if cut {
+                eprintln!(
+                    "{} of the history unpacks to more than is read of one",
+                    name.to_string_lossy()
+                );
+                packs.skipped = true;
+            }
+            for line in lines {
                 if let Some(id) = RecordId::parse(&line.id) {
                     ids.push(id);
                     packs.records.entry(id).or_insert(line.s);
@@ -3559,6 +3579,25 @@ mod tests {
         assert!(files.changed(), "what was stored as it listed, to take up");
         assert_eq!(files.listing(), Some(named));
         assert!(!files.changed(), "taken up");
+    }
+
+    /// A pack is unpacked no further than a limit, and says so past it:
+    /// what lay before the limit reads, and a pack within it reads whole.
+    /// One was unpacked to its end however much that was, at every launch.
+    #[test]
+    fn a_pack_is_unpacked_no_further_than_its_limit() {
+        let line = |n: u32| format!("{{\"id\":\"{n}\",\"s\":\"held\"}}\n");
+        let lines: String = (0..10).map(line).collect();
+        let each = line(0).len() as u64;
+        let (read, cut) = pack_lines(lines.as_bytes(), each * 10);
+        assert_eq!((read.len(), cut), (10, false));
+        let (read, cut) = pack_lines(lines.as_bytes(), each * 3 + 5);
+        assert_eq!(
+            (read.len(), cut),
+            (3, true),
+            "the fourth is cut, and does not read"
+        );
+        assert_eq!(read[2].id, "2");
     }
 
     /// What another copy stores while this one makes a change of its own is

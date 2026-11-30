@@ -94,11 +94,13 @@ pub use machine::{
 };
 pub use mono::MonoMs;
 pub use morse::{MAX_DIGITS_LEVEL, morse_for};
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use recognition::first_key_late_ms;
 pub use recognition::{
     ALONG_FLOOR_MS, CharTimes, CopyTime, KEEPING_UP_MS, KeyLog, Keys, REACTION_MIN_MS,
     RECOGNITION_BAND_MAX_MS, RECOGNITION_BAND_MIN_MS, RECOGNITION_MAX_MS, RECOGNITION_MIN_TRIES,
     RECOGNITION_WINDOW, Recognition, RecognitionBand, RecognitionBands, RecognitionEdge,
-    answer_chars, copied_after, copy_times, first_key_late_ms, recognise, typed_along,
+    answer_chars, copied_after, copy_times, recognise, typed_along,
 };
 pub use rng::{Rng, SplitMix64};
 pub use sampling::{CharSamplingState, Sampler, SamplerPrior, generate_training_group};
