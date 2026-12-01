@@ -27,12 +27,52 @@ const STREAM_SHOWS: [(StreamShow, &str, &str); 3] = [
     ),
 ];
 
+/// How a character of the group the stream is on is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CharState {
+    /// Not shown yet: a dot holds its place.
+    Unheard,
+    /// The one heard now, or one of a group read along as it sounds: at its
+    /// brightest.
+    Current,
+    /// Heard, and no longer the one heard now: an earlier letter of a group
+    /// shown letter by letter, or any of a group that has been sent. It
+    /// fades from its brightest, slowly, from the moment it becomes so.
+    Past,
+}
+
+impl CharState {
+    /// The character at `at` of `now`, where `by_letter` says its
+    /// characters turn up one at a time: then only the last to turn up is
+    /// the one heard now.
+    fn of(now: &StreamNow, at: usize, by_letter: bool) -> Self {
+        if at >= now.shown {
+            Self::Unheard
+        } else if now.sounding && (!by_letter || at + 1 == now.shown) {
+            Self::Current
+        } else {
+            Self::Past
+        }
+    }
+
+    fn class(self) -> &'static str {
+        match self {
+            Self::Unheard => "listen-now-char unheard",
+            Self::Current => "listen-now-char current",
+            Self::Past => "listen-now-char past",
+        }
+    }
+}
+
 /// The group the stream is on, large: each character that shows, and a
-/// dot in the place of each still to come. Bright while it sounds, and
-/// dimmed once it has been sent, so it is never taken for the one heard
-/// now.
+/// dot in the place of each still to come. A character is at its brightest
+/// while it is the one heard, and fades slowly once it no longer is
+/// ([`CharState`]), each from its own moment: so what is bright is what
+/// sounds, and nothing that was heard is taken for it. One element a
+/// character, kept as the group goes on, so that a fade under way is not
+/// started again.
 #[component]
-fn StreamGlyph(now: StreamNow) -> Element {
+fn StreamGlyph(now: StreamNow, by_letter: bool) -> Element {
     let class = if now.sounding {
         "listen-glyph listen-now sounding"
     } else {
@@ -43,13 +83,17 @@ fn StreamGlyph(now: StreamNow) -> Element {
     } else {
         now.text.chars().take(now.shown).collect()
     };
+    let chars: Vec<(usize, char, CharState)> = now
+        .text
+        .chars()
+        .enumerate()
+        .map(|(at, ch)| (at, ch, CharState::of(&now, at, by_letter)))
+        .collect();
     rsx! {
         p { id: "listen-now", class, aria_label: said,
-            for (at, ch) in now.text.chars().enumerate() {
-                if at < now.shown {
-                    span { class: "listen-now-char", "aria-hidden": "true", "{ch}" }
-                } else {
-                    span { class: "listen-now-char unheard", "aria-hidden": "true", "·" }
+            for (at, ch, state) in chars {
+                span { key: "{at}", class: state.class(), "aria-hidden": "true",
+                    if state == CharState::Unheard { "·" } else { "{ch}" }
                 }
             }
         }
@@ -232,7 +276,7 @@ pub fn ListenView(
                 div { class: "card listen-stage",
                     if streaming {
                         if let Some(now) = now.clone() {
-                            StreamGlyph { now }
+                            StreamGlyph { now, by_letter: show == StreamShow::ByLetter }
                         } else {
                             p { class: "listen-glyph", "·−" }
                         }
@@ -365,7 +409,38 @@ pub fn ListenView(
 
 #[cfg(test)]
 mod tests {
-    use super::chip_id;
+    use super::{CharState, chip_id};
+    use crate::state::StreamNow;
+
+    /// A character is at its brightest only while it is the one heard, and
+    /// past, to fade, from the moment it no longer is: an earlier letter
+    /// of a group shown letter by letter, and every letter of a group once
+    /// it has been sent. A group read along as it sounds is bright whole.
+    /// The whole group dimmed at a stroke as it was sent, the letter that
+    /// had only just shown with it.
+    #[test]
+    fn only_the_character_heard_now_is_at_its_brightest() {
+        let states = |shown, sounding, by_letter| -> Vec<CharState> {
+            let now = StreamNow {
+                text: "KMR".into(),
+                shown,
+                sounding,
+            };
+            (0..3)
+                .map(|at| CharState::of(&now, at, by_letter))
+                .collect()
+        };
+        use CharState::{Current, Past, Unheard};
+        assert_eq!(states(0, true, true), [Unheard, Unheard, Unheard]);
+        assert_eq!(states(1, true, true), [Current, Unheard, Unheard]);
+        assert_eq!(states(2, true, true), [Past, Current, Unheard]);
+        assert_eq!(states(3, true, true), [Past, Past, Current]);
+        assert_eq!(states(3, false, true), [Past, Past, Past]);
+        // Read along, or shown once sent.
+        assert_eq!(states(3, true, false), [Current, Current, Current]);
+        assert_eq!(states(3, false, false), [Past, Past, Past]);
+        assert_eq!(states(0, true, false), [Unheard, Unheard, Unheard]);
+    }
 
     #[test]
     fn every_character_chip_has_an_id_of_its_own() {
