@@ -2305,8 +2305,9 @@ fn listen_tells_the_group_playing_now_from_those_heard_before() {
         sounding.contains(r#"aria-label="K""#),
         "only what shows is said"
     );
-    let shows =
-        |ch: char| format!(r#"<span class="listen-now-char" aria-hidden="true">{ch}</span>"#);
+    let shows = |ch: char| {
+        format!(r#"<span class="listen-now-char current" aria-hidden="true">{ch}</span>"#)
+    };
     assert!(sounding.contains(&shows('K')), "{sounding}");
     assert!(!sounding.contains(&shows('M')) && !sounding.contains(&shows('R')));
     assert_eq!(
@@ -2323,6 +2324,9 @@ fn listen_tells_the_group_playing_now_from_those_heard_before() {
     assert!(sent.contains("listen-now sent"), "{sent}");
     assert!(sent.contains("Just played."));
     assert_eq!(sent.matches("listen-now-char unheard").count(), 0);
+    // Sent, every character of it is past, and fades from there.
+    assert_eq!(sent.matches("listen-now-char past").count(), 3, "{sent}");
+    assert!(!sent.contains("listen-now-char current"));
     assert_eq!(
         sent.matches("listen-heard-item").count(),
         2,

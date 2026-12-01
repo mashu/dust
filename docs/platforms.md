@@ -582,10 +582,14 @@ group's characters appear, kept with the settings (`playback.streamShow`):
 **As it plays**, from the moment it starts, to read along; or **Letter by
 letter**, each just after it has sounded, as a flashcard turns. The group
 the stream is on stands large, a dot in the place of each character not
-shown yet, bright while it sounds. Sent, it dims and stays until the next
+shown yet. Each character is at its brightest only while it is the one
+heard, and fades slowly, over some three seconds, from the moment it no
+longer is: an earlier letter of a group shown letter by letter, and every
+letter of a group once it has been sent. The group stays until the next
 starts, and the groups before it sit underneath, faded: what stands large
 is only ever the group heard now or just now, never one before it
-(`loop_stream`, in `src/playback.rs`).
+(`loop_stream`, in `src/playback.rs`, and `CharState`, in
+`src/ui/listen.rs`).
 
 It has no title bar. Drag it to move it, and right-click it for the
 desktop's own window menu, the one a title bar would open: on GNOME choose
