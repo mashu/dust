@@ -111,6 +111,16 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$cc"
 install_android_gradle_hook "$ROOT"
 trap 'rm -f "$ANDROID_GRADLE_HOOK"' EXIT
 
+# Sync is in the build only where this is set as it is made
+# (src/sync/config.rs, docs/sync.md): nothing else says so, and a bundle
+# made without it shows no sync card at all.
+if [[ -n "${DUST_GOOGLE_ANDROID_SYNC:-}" ]]; then
+  echo "Sync: in this build (DUST_GOOGLE_ANDROID_SYNC is set)."
+else
+  echo "WARNING: DUST_GOOGLE_ANDROID_SYNC is not set: this bundle will offer NO sync." >&2
+  echo "         To build one that does: export DUST_GOOGLE_ANDROID_SYNC=1" >&2
+fi
+
 echo "dx bundle --platform android --release (AAB)"
 dx bundle --release --locked \
   --platform android \
