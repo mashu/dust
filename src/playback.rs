@@ -1,6 +1,6 @@
 //! Everything the app plays outside a training session: the band preview,
-//! the letter player, the group stream, the envelope samples, Hear a QSO,
-//! and the first lesson.
+//! the letter player, the group stream, QSOs between other stations
+//! ([`overhear`]), the envelope samples, Hear a QSO, and the first lesson.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -11,7 +11,7 @@ use cw_core::{
     MonoMs, Sampler, SendStart, Sender, SplitMix64, StationVoice, StreamShow, TrainingSettings,
     Transmission, VOLUME_MAX, VOLUME_MIN, compute_after_group_gap_ms, compute_group_gap_for_wpm,
     generate_callsign, generate_training_group, hear_qsos, lesson_settings, plan_transmission,
-    plan_turn, resolve_station,
+    plan_turn, qso_numbers, resolve_station,
 };
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -20,6 +20,10 @@ use crate::page_hidden::out_of_sight;
 use crate::player::{AudioError, Lease, SendNews};
 use crate::state::{AppCtx, Dialogue, DialogueLine, HeardGroup, Preview, StreamNow};
 use crate::time::{local_hour, mono_ms, seed_rng};
+
+mod overhear;
+
+pub use overhear::start_overhearing;
 
 /// How many sent groups the stream keeps on screen for a glance-back.
 const STREAM_HEARD_KEEP: usize = 12;
@@ -48,17 +52,17 @@ pub(crate) fn band_preview_gap_ms(settings: &TrainingSettings) -> u32 {
 /// heard evening them out, and the RF gain heard taking the weaker down.
 pub const BAND_PREVIEW_STRENGTHS: [f64; 3] = [VOLUME_MAX, 0.316_227_766_016_838, VOLUME_MIN];
 
-/// Whether the page is not there to draw on while the stream of groups
-/// plays out of sight: a phone's app, whose screen is locked or dark, or
-/// which another app is in front of. The stream plays on there all the
+/// Whether the page is not there to draw on while the stream of groups, or
+/// QSOs overheard, play out of sight: a phone's app, whose screen is locked
+/// or dark, or which another app is in front of. The stream plays on there all the
 /// same, as on the desktop and in a browser, where it is there to be
 /// copied while you work in another program or tab: on a phone it is
 /// listened to with the phone put away, on a drive say, and the system is
 /// asked to let the app run for it ([`crate::keep_playing`]). But a
 /// webview out of sight may draw nothing, and the app waits on each
 /// drawing before it does anything else, the next group among it: so
-/// there the groups heard are shown once the page is back
-/// ([`loop_stream`]). The desktop's floating window shows them as they
+/// there what was heard is shown once the page is back ([`loop_stream`],
+/// [`start_overhearing`]). The desktop's floating window shows them as they
 /// are heard, the app's own window out of sight or not.
 const PAGE_OUT_OF_SIGHT_DRAWS_NOTHING: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
@@ -92,12 +96,17 @@ fn start_preview_with<F>(
     let AppCtx {
         mut preview,
         mut dialogue,
+        mut overheard,
         toasts,
         ..
     } = ctx;
     // What Hear a QSO played stays up only until something else plays.
     if kind != Preview::Qsos {
         dialogue.set(None);
+    }
+    // And so with the QSOs overheard.
+    if kind != Preview::Overheard {
+        overheard.set(None);
     }
     let lease = match ctx.app().player.claim(&settings) {
         Ok(lease) => lease,
@@ -294,38 +303,28 @@ struct HeardSend {
     qso: u32,
 }
 
-/// The sends of each of `turns`, in the order they end. A QSO closes with
-/// your TU, and with its station's `signoff` where the contest has one;
-/// the next caller to send begins the next QSO. QRM, a station on your
-/// frequency that is not calling you, is heard as it comes, but begins no
-/// QSO.
+/// The sends of each of `turns`, in the order they end, each with the QSO
+/// it is part of ([`qso_numbers`]).
 fn sends_of(turns: &[HeardTurn], signoff: Option<&str>) -> Vec<Vec<HeardSend>> {
-    let mut qso = 1;
-    let mut closed = false;
     turns
         .iter()
-        .map(|heard| {
-            let mut segments: Vec<_> = heard.turn.segments.iter().collect();
-            segments.sort_by(|a, b| a.end_sec.total_cmp(&b.end_sec));
-            segments
-                .into_iter()
-                .map(|segment| {
-                    let text = &segment.text;
-                    if segment.who == Sender::You {
-                        closed |= text.split_whitespace().any(|word| word == "TU");
-                    } else if segment.who.is_caller() && closed && Some(text.as_str()) != signoff {
-                        qso += 1;
-                        closed = false;
-                    }
-                    HeardSend {
-                        start_sec: segment.start_sec,
-                        end_sec: segment.end_sec,
-                        who: segment.who,
-                        text: text.clone(),
-                        qso,
-                    }
+        .zip(qso_numbers(turns, signoff))
+        .map(|(heard, qsos)| {
+            let mut sends: Vec<HeardSend> = heard
+                .turn
+                .segments
+                .iter()
+                .zip(qsos)
+                .map(|(segment, qso)| HeardSend {
+                    start_sec: segment.start_sec,
+                    end_sec: segment.end_sec,
+                    who: segment.who,
+                    text: segment.text.clone(),
+                    qso,
                 })
-                .collect()
+                .collect();
+            sends.sort_by(|a, b| a.end_sec.total_cmp(&b.end_sec));
+            sends
         })
         .collect()
 }
@@ -618,7 +617,7 @@ async fn loop_stream(
         if !unseen() {
             now.set(Some(StreamNow {
                 text: group.clone(),
-                shown: if show == StreamShow::AsItPlays {
+                shown: if show == StreamShow::FromTheStart {
                     length
                 } else {
                     0
@@ -1341,7 +1340,7 @@ mod tests {
             let length = after[0].text.chars().count();
             assert_eq!(first_group(&after), [(0, true), (length, false)]);
 
-            let with_it = shown_by(StreamShow::AsItPlays).await;
+            let with_it = shown_by(StreamShow::FromTheStart).await;
             let length = with_it[0].text.chars().count();
             assert_eq!(first_group(&with_it), [(length, true), (length, false)]);
 

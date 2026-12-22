@@ -327,6 +327,9 @@ pub(super) struct Caller {
     /// Its timeouts in a row with nothing from you, while you work it.
     silent: u32,
     serial: SerialModel,
+    /// How far into its contest the run began, in milliseconds: nothing but
+    /// for a run taken as a stretch of a longer one ([`Self::join_midway`]).
+    into_ms: u64,
     /// The serial its last exchange sent, and the run time it was fixed
     /// at: what a dupe's next serial follows from.
     serial_sent: Option<(u32, u64)>,
@@ -453,6 +456,7 @@ impl Caller {
             answered_partial: false,
             silent: 0,
             serial,
+            into_ms: 0,
             serial_sent: None,
             exchange: None,
             reply: None,
@@ -529,6 +533,12 @@ impl Caller {
     pub(super) fn send_at(&mut self, (char_wpm, effective_wpm): (f64, f64)) {
         self.voice.char_wpm = char_wpm;
         self.voice.effective_wpm = effective_wpm;
+    }
+
+    /// The run it calls in began `into_ms` into its contest: its serial is
+    /// as far along its log as that, until its exchange is fixed.
+    pub(super) fn join_midway(&mut self, into_ms: u64) {
+        self.into_ms = into_ms;
     }
 
     /// How it sounds in its next send: its own voice, slowed down while it
@@ -1153,7 +1163,7 @@ impl Caller {
                 .filter_map(|field| {
                     let token = match field {
                         Field::Nr => {
-                            let serial = self.serial.serial_at(run_ms);
+                            let serial = self.serial.serial_at(self.into_ms + run_ms);
                             self.serial_sent = Some((serial, run_ms));
                             send_serial(serial, habits, self.cuts_serial, &mut self.rng)
                         }

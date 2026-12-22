@@ -16,7 +16,7 @@
 use std::collections::VecDeque;
 
 use super::esm::Fields;
-use super::machine::{ContestEffect, ContestEvent, ContestMachine, OpKey};
+use super::machine::{Before, ContestEffect, ContestEvent, ContestMachine, OpKey};
 use super::source::CallSource;
 use super::turn::{Turn, plan_turn};
 use crate::callsign::parse_callsign;
@@ -536,25 +536,77 @@ pub fn hear_qsos<S: CallSource>(
     qsos: u32,
     hour: u32,
 ) -> HeardQsos {
-    let (runtime, heard, stand_in) = worked_to_hear(seed, settings, source, qsos, hour);
-    let mut turns = Vec::new();
+    let (runtime, heard, stand_in) =
+        worked_to_hear(seed, settings, source, qsos, hour, Before::default());
+    let turns = heard_turns(runtime.turns, &heard);
+    HeardQsos { turns, stand_in }
+}
+
+/// `turns`, put on the air under `heard`, each after the quiet before it.
+/// Whoever the last TU brings to call is for a QSO not heard: of the last
+/// turn, only your TU and the sign-off of the station it logged are kept,
+/// however the callers it brought call, once or twice.
+pub(super) fn heard_turns(turns: Vec<Turn>, heard: &TrainingSettings) -> Vec<HeardTurn> {
     let mut ended_ms = 0;
-    for turn in runtime.turns {
-        let quiet_ms = turn.at_run_ms.saturating_sub(ended_ms);
-        let planned = plan_turn(&turn, &heard).wanted.duration_sec;
-        ended_ms = turn.at_run_ms + (planned * 1_000.0).ceil() as u64;
-        turns.push(HeardTurn { quiet_ms, turn });
-    }
-    // Whoever the last TU brings to call is for a QSO not heard: of the
-    // last turn, only your TU and the sign-off of the station it logged
-    // are kept, however the callers it brought call, once or twice.
+    let mut turns: Vec<HeardTurn> = turns
+        .into_iter()
+        .map(|turn| {
+            let quiet_ms = turn.at_run_ms.saturating_sub(ended_ms);
+            let planned = plan_turn(&turn, heard).wanted.duration_sec;
+            ended_ms = turn.at_run_ms + (planned * 1_000.0).ceil() as u64;
+            HeardTurn { quiet_ms, turn }
+        })
+        .collect();
     let signoff = heard.contest.contest_kind.rules().signoff;
     if let Some(last) = turns.last_mut() {
         last.turn
             .segments
             .retain(|segment| segment.who == Sender::You || Some(segment.text.as_str()) == signoff);
     }
-    HeardQsos { turns, stand_in }
+    turns
+}
+
+/// Which QSO each segment of `turns` is part of, counted from 1, a list for
+/// each turn in the order of its segments. A QSO closes with your TU
+/// ([`closes`]), and with its station's `signoff` where the contest has one;
+/// your next CQ, or else the next caller to send, by when it ends, begins
+/// the next QSO. QRM, a station on your frequency that is not calling you,
+/// is heard as it comes, but begins no QSO.
+pub fn qso_numbers(turns: &[HeardTurn], signoff: Option<&str>) -> Vec<Vec<u32>> {
+    let mut qso = 1;
+    let mut closed = false;
+    turns
+        .iter()
+        .map(|heard| {
+            let segments = &heard.turn.segments;
+            let mut by_end: Vec<usize> = (0..segments.len()).collect();
+            by_end.sort_by(|a, b| segments[*a].end_sec.total_cmp(&segments[*b].end_sec));
+            let mut numbers = vec![qso; segments.len()];
+            for at in by_end {
+                let segment = &segments[at];
+                let text = segment.text.as_str();
+                let begins = match segment.who {
+                    Sender::You => text.starts_with("CQ "),
+                    Sender::Caller(_) => Some(text) != signoff,
+                    Sender::Qrm => false,
+                };
+                if closed && begins {
+                    qso += 1;
+                    closed = false;
+                }
+                numbers[at] = qso;
+                closed |= segment.who == Sender::You && closes(text);
+            }
+            numbers
+        })
+        .collect()
+}
+
+/// Whether your message `text` closes a QSO: a TU, but not the one POTA's
+/// activator greets a hunter with ahead of the report, `W1AW TU GM UR 599`.
+fn closes(text: &str) -> bool {
+    let has = |wanted: &str| text.split_whitespace().any(|word| word == wanted);
+    has("TU") && !has("UR")
 }
 
 /// The most turns [`hear_qsos`] works for each QSO it is to hear: about
@@ -566,15 +618,16 @@ const HEARD_TURNS_A_QSO: usize = 20;
 
 /// The run [`hear_qsos`] plays, worked by the perfect operator until
 /// `qsos` QSOs are in its log, or [`HEARD_TURNS_A_QSO`] turns each have
-/// gone out, greeting as at the local `hour`: the runtime it went through,
-/// the settings it ran on, and your station where some of it stands in for
-/// yours.
-fn worked_to_hear<S: CallSource>(
+/// gone out, greeting as at the local `hour`, with `before` of its contest
+/// gone already: the runtime it went through, the settings it ran on, and
+/// your station where some of it stands in for yours.
+pub(super) fn worked_to_hear<S: CallSource>(
     seed: u64,
     settings: &TrainingSettings,
     source: S,
     qsos: u32,
     hour: u32,
+    before: Before,
 ) -> (Runtime<S>, TrainingSettings, Option<String>) {
     let mut heard = settings.clone();
     heard.curriculum.char_set_mode = CharSetMode::Contest;
@@ -586,6 +639,9 @@ fn worked_to_hear<S: CallSource>(
     let mut runtime = Runtime::start(seed, heard.clone(), source);
     // Before anything of yours that greets: the first CQ greets nobody.
     runtime.machine.set_local_hour(hour);
+    // And before any exchange goes out: the callers the first CQ brought
+    // have sent no more than their calls.
+    runtime.machine.join_midway(before);
     // However it stops, what went on the air is what is heard.
     let most_turns = HEARD_TURNS_A_QSO.saturating_mul(qsos.max(1) as usize);
     work_until(&mut runtime, &mut Operator::perfect(), &[], |runtime| {
@@ -1242,6 +1298,12 @@ mod tests {
                         })
                         .count();
                     assert_eq!(tus, 3, "{case}: {yours:?}");
+                    // And three QSOs counted, one after another. A POTA
+                    // activator's thanks ahead of its report closed one
+                    // too, so three were counted as six.
+                    let numbers = qso_numbers(&heard.turns, signoff).concat();
+                    assert_eq!(numbers.first(), Some(&1), "{case}");
+                    assert_eq!(numbers.iter().max(), Some(&3), "{case}: {numbers:?}");
                     let last = &heard.turns.last().expect("turns").turn;
                     assert!(yours.last().is_some_and(|text| text.contains("TU")));
                     let theirs: Vec<&str> = last
@@ -1779,8 +1841,14 @@ mod tests {
                     for seed in 0..24 {
                         let case = format!("{habits:?} {kind:?} {style:?} seed {seed}");
                         let source = || Sampler::new(&[], &settings, seed);
-                        let (runtime, ..) =
-                            worked_to_hear(seed, &settings, source(), 3, GREETING_HOUR);
+                        let (runtime, ..) = worked_to_hear(
+                            seed,
+                            &settings,
+                            source(),
+                            3,
+                            GREETING_HOUR,
+                            Before::default(),
+                        );
                         let view = runtime.machine.view();
                         assert!(view.qsos >= 3, "{case}");
                         assert_eq!(view.clean, view.qsos, "{case}: {:?}", view.log);
@@ -1817,7 +1885,14 @@ mod tests {
                 for seed in 0..120 {
                     let case = format!("{habits:?} {style:?} seed {seed}");
                     let source = Sampler::new(&[], &settings, seed);
-                    let (runtime, ..) = worked_to_hear(seed, &settings, source, 3, GREETING_HOUR);
+                    let (runtime, ..) = worked_to_hear(
+                        seed,
+                        &settings,
+                        source,
+                        3,
+                        GREETING_HOUR,
+                        Before::default(),
+                    );
                     let view = runtime.machine.view();
                     assert!(view.qsos >= 3, "{case}: {} QSOs", view.qsos);
                     assert_eq!(view.clean, view.qsos, "{case}: {:?}", view.log);

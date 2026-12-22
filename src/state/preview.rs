@@ -1,4 +1,4 @@
-use cw_core::{ContestKind, Sender};
+use cw_core::{ContestKind, QsoKind, Sender};
 
 /// A group the stream has sent, and how fast it was sent.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,9 +66,49 @@ pub struct DialogueLine {
     pub qso: u32,
 }
 
+/// What the Listen screen has heard of QSOs between other stations, as far
+/// as it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Overheard {
+    /// What the conversation on, or the last one, is.
+    pub kind: QsoKind,
+    /// Each line that shows, in the order they came, the newest last.
+    pub lines: Vec<OverheardLine>,
+}
+
+/// What one station sent, as much of it as shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverheardLine {
+    /// Which send it is, of all of them: its own from first to last.
+    pub send: u64,
+    pub who: OverheardWho,
+    /// It is the station that called CQ, or the one running the contest.
+    pub calls_cq: bool,
+    /// Its text, from the first character to the last that shows.
+    pub text: String,
+    /// It is being sent now, for as long as anything plays.
+    pub sounding: bool,
+    /// Which conversation it is part of, and what that one is.
+    pub conversation: u32,
+    pub kind: QsoKind,
+    /// Which of its conversation's QSOs it is part of, counted from 1.
+    pub qso: u32,
+}
+
+/// Who sent a line overheard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OverheardWho {
+    Call(String),
+    /// A station whose call has not been heard out yet, and would be given
+    /// away.
+    NotYet,
+    /// A station on the frequency that is no part of the QSO.
+    Qrm,
+}
+
 /// What the app is playing when no session is running.
 ///
-/// These are the four things that can be true of the audio outside training,
+/// These are the things that can be true of the audio outside training,
 /// and exactly one of them is: the band preview, the letter player and an
 /// envelope sample all want the same hardware, so a second one starting means
 /// the first has stopped.
@@ -88,6 +128,9 @@ pub enum Preview {
     /// A few QSOs of the chosen contest, worked by an operator who copies
     /// every character, for a learner to hear before working one.
     Qsos,
+    /// The Listen screen playing QSOs between other stations, one after
+    /// another, with no answers and no score.
+    Overheard,
     /// The first lesson sending what it asks about.
     Lesson,
 }
@@ -107,6 +150,16 @@ impl Preview {
 
     pub fn is_qsos(&self) -> bool {
         matches!(self, Self::Qsos)
+    }
+
+    pub fn is_overheard(&self) -> bool {
+        matches!(self, Self::Overheard)
+    }
+
+    /// Whether it plays on with the page out of sight, listened to while
+    /// you do something else: the stream of groups, and QSOs overheard.
+    pub fn plays_on(&self) -> bool {
+        self.is_stream() || self.is_overheard()
     }
 
     pub fn is_lesson(&self) -> bool {

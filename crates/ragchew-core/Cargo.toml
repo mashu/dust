@@ -1,0 +1,13 @@
+[package]
+name = "ragchew-core"
+# Its own, as it comes from ragchew, another program of the author's: it is
+# copied from there, sources and tests, and changed there first.
+version = "0.1.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "A CW ragchew as text: a QSO between bots, or between you and a bot. No I/O, no clock, no dependencies."
+
+[lints]
+workspace = true

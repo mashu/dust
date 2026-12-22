@@ -1,11 +1,13 @@
 use cw_core::{
-    CharSetMode, StreamShow, TrainingSettings, compute_char_pool, morse_for, newest_unlocked,
+    CharSetMode, QsoChoice, RagchewLength, StreamShow, TrainingSettings, compute_char_pool,
+    morse_for, newest_unlocked,
 };
 use dioxus::prelude::*;
 
-use crate::state::{Dialogue, HeardGroup, StreamNow};
+use crate::state::{Dialogue, HeardGroup, Overheard, StreamNow};
 use crate::ui::hear_qso::{HeardDialogue, QsoHead, heard_label};
 use crate::ui::lesson::LessonCard;
+use crate::ui::listen_qsos::ListenQsos;
 use crate::ui::widgets::{Icon, IconName, Seg, control_id, html_bool};
 
 /// When the stream shows a group's characters, each choice with what its
@@ -17,14 +19,14 @@ const STREAM_SHOWS: [(StreamShow, &str, &str); 3] = [
         "Each group shows once it has been sent: copy it by ear, then check.",
     ),
     (
-        StreamShow::AsItPlays,
-        "As it plays",
-        "Each group shows from the moment it starts: read along as it sounds.",
-    ),
-    (
         StreamShow::ByLetter,
         "Letter by letter",
-        "Each character shows just after it has sounded, as a flashcard turns.",
+        "Each character shows as it plays, just after it has sounded, as a flashcard turns.",
+    ),
+    (
+        StreamShow::FromTheStart,
+        "At the start",
+        "The whole group shows as it starts: read along as it sounds.",
     ),
 ];
 
@@ -74,11 +76,15 @@ impl CharState {
 /// started again.
 #[component]
 fn StreamGlyph(now: StreamNow, by_letter: bool) -> Element {
+    // Names of this screen's own: a session's results have a `sent`, a white
+    // box in a face of its own, which a group sent was put in here too.
     let class = if now.sounding {
-        "listen-glyph listen-now sounding"
+        "listen-glyph listen-now listen-sounding"
     } else {
-        "listen-glyph listen-now sent"
+        "listen-glyph listen-now listen-sent"
     };
+    // How many characters it has, for its size: a long one fits a phone.
+    let fits = format!("--chars: {}", now.text.chars().count());
     let said = if now.shown == 0 {
         "A group, not shown yet".to_string()
     } else {
@@ -91,7 +97,7 @@ fn StreamGlyph(now: StreamNow, by_letter: bool) -> Element {
         .map(|(at, ch)| (at, ch, CharState::of(&now, at, by_letter)))
         .collect();
     rsx! {
-        p { id: "listen-now", class, aria_label: said,
+        p { id: "listen-now", class, style: fits, aria_label: said,
             for (at, ch, state) in chars {
                 span { key: "{at}", class: state.class(), "aria-hidden": "true",
                     if state == CharState::Unheard { "·" } else { "{ch}" }
@@ -156,6 +162,17 @@ pub fn ListenView(
     #[props(default)]
     dialogue: Option<Dialogue>,
     #[props(default)] on_hear: EventHandler<()>,
+    /// QSOs between other stations are playing.
+    #[props(default)]
+    overhearing: bool,
+    /// What has been heard of them, kept once they stop.
+    #[props(default)]
+    overheard: Option<Overheard>,
+    /// Play them, or while they play, go on to another.
+    #[props(default)]
+    on_overhear: EventHandler<()>,
+    #[props(default)] on_qsos: EventHandler<QsoChoice>,
+    #[props(default)] on_ragchew: EventHandler<RagchewLength>,
     /// Put away what Hear a QSO played, for a character picked since.
     #[props(default)]
     on_put_away: EventHandler<()>,
@@ -187,7 +204,19 @@ pub fn ListenView(
     let spoken = spoken(pattern);
     let all_chars: String = pool.iter().collect();
     let pool_empty = all_chars.is_empty();
-    let busy = playing || streaming || hearing;
+    let busy = playing || streaming || hearing || overhearing;
+    // The QSOs between other stations, or everything else: whichever plays,
+    // or was picked last.
+    let mut picked_qsos = use_signal(|| false);
+    let qsos = overhearing || (picked_qsos() && !busy);
+    // What plays belongs to the side it was started from, so the other side
+    // opens in silence.
+    let mut pick = move |to_qsos: bool| {
+        if busy && to_qsos != qsos {
+            on_stop.call(());
+        }
+        picked_qsos.set(to_qsos);
+    };
     // In Contest mode, a few QSOs of the contest to hear.
     let contest = (settings.curriculum.char_set_mode == CharSetMode::Contest)
         .then_some(settings.contest.contest_kind);
@@ -216,7 +245,9 @@ pub fn ListenView(
                 div {
                     h2 { class: "page-title", "Listen" }
                     p { class: "page-sub",
-                        if streaming {
+                        if qsos {
+                            "Listen in on QSOs between other stations. Nothing is scored."
+                        } else if streaming {
                             "Groups from your current settings. Nothing is scored."
                         } else if let Some(kind) = contest {
                             "Hear a few QSOs of {kind.label()}, or play one character, the pool, or a stream of groups."
@@ -233,186 +264,211 @@ pub fn ListenView(
                     "Back"
                 }
             }
-            div { class: "chip-strip",
-                for (i, ch) in pool.iter().copied().enumerate() {
-                    {
-                        // Nothing is picked while the stage shows something
-                        // else.
-                        let active = i == idx && !streaming && dialogue.is_none();
-                        // A character picked once QSOs heard are up puts
-                        // them away, to show it instead.
-                        let put_away = dialogue.is_some() && !hearing;
-                        let class = if active {
-                            "letter-chip active"
-                        } else if Some(ch) == newest {
-                            "letter-chip newest"
-                        } else {
-                            "letter-chip"
-                        };
-                        rsx! {
-                            button {
-                                id: chip_id(ch),
-                                class: class,
-                                onclick: move |_| {
-                                    selected.set(Some(i));
-                                    if put_away {
-                                        on_put_away.call(());
-                                    }
-                                },
-                                "{ch}"
-                            }
-                        }
-                    }
+            div { class: "segmented", role: "group", aria_label: "What to listen to",
+                Seg {
+                    label: "Characters and groups",
+                    active: !qsos,
+                    onclick: move |_| pick(false),
+                }
+                Seg {
+                    label: "QSOs",
+                    active: qsos,
+                    onclick: move |_| pick(true),
                 }
             }
-            if let Some(dialogue) = dialogue {
-                div { class: "card listen-stage listen-qsos",
-                    QsoHead { label: format!("{} · {}", heard_label(&dialogue, hearing), dialogue.kind.label()),
-                        if hearing {
-                            button {
-                                id: control_id("btn", "stop"),
-                                class: "btn btn-secondary btn-sm",
-                                onclick: move |_| on_stop.call(()),
-                                Icon { name: IconName::Stop }
-                                "Stop"
-                            }
-                        }
-                    }
-                    HeardDialogue { dialogue, hearing }
+            if qsos {
+                ListenQsos {
+                    settings,
+                    playing: overhearing,
+                    overheard,
+                    on_play: on_overhear,
+                    on_stop,
+                    on_choice: on_qsos,
+                    on_length: on_ragchew,
+                    on_show,
                 }
             } else {
-                div { class: "card listen-stage",
-                    if streaming {
-                        if let Some(now) = now.clone() {
-                            StreamGlyph { now, by_letter: show == StreamShow::ByLetter }
-                        } else {
-                            p { class: "listen-glyph", "·−" }
-                        }
-                        if sent_now && let Some(last) = heard.last() {
-                            p { id: "listen-speed", class: "mono listen-speed", "{last.speed_label()}" }
-                        }
-                        p { id: "listen-now-says", class: "muted", style: "margin: 0.5rem 0 0;", role: "status",
-                            match &now {
-                                Some(now) if now.sounding => "Playing now.",
-                                Some(_) => "Just played. The next group is coming.",
-                                None => "Listening…",
-                            }
-                        }
-                        if !earlier.is_empty() {
-                            p { class: "muted small", style: "margin: 0.9rem 0 0;", "Earlier groups" }
-                            div { class: "listen-heard",
-                                for (i, group) in earlier.iter().enumerate() {
-                                    span {
-                                        class: if i + 1 == earlier.len() { "listen-heard-item latest" } else { "listen-heard-item" },
-                                        title: group.speed_label(),
-                                        "{group.text}"
-                                    }
+                div { class: "chip-strip",
+                    for (i, ch) in pool.iter().copied().enumerate() {
+                        {
+                            // Nothing is picked while the stage shows something
+                            // else.
+                            let active = i == idx && !streaming && dialogue.is_none();
+                            // A character picked once QSOs heard are up puts
+                            // them away, to show it instead.
+                            let put_away = dialogue.is_some() && !hearing;
+                            let class = if active {
+                                "letter-chip active"
+                            } else if Some(ch) == newest {
+                                "letter-chip newest"
+                            } else {
+                                "letter-chip"
+                            };
+                            rsx! {
+                                button {
+                                    id: chip_id(ch),
+                                    class: class,
+                                    onclick: move |_| {
+                                        selected.set(Some(i));
+                                        if put_away {
+                                            on_put_away.call(());
+                                        }
+                                    },
+                                    "{ch}"
                                 }
                             }
                         }
-                    } else if let Some(ch) = current {
-                        div { class: "listen-glyph", "{ch}" }
-                        MorseBars { pattern: pattern.to_string() }
-                        p { class: "mono", style: "margin: 0; letter-spacing: 0.16em; color: var(--copper-deep); font-size: 0.9rem;",
-                            "{spoken}"
-                        }
-                        p { class: "muted", style: "margin: 0.5rem 0 0;",
-                            if current == newest { "Newest unlocked character" } else { "From your current pool" }
-                        }
-                    } else {
-                        p { class: "muted", "No characters in the pool." }
                     }
                 }
-            }
-            if choosing {
-                div { class: "field listen-show",
-                    span { class: "field-label", "Show a stream's groups" }
-                    div { class: "segmented", role: "group", aria_label: "Show a stream's groups",
-                        for (choice, label, _) in STREAM_SHOWS {
-                            Seg {
-                                label,
-                                active: show == choice,
-                                onclick: move |_| on_show.call(choice),
+                if let Some(dialogue) = dialogue {
+                    div { class: "card listen-stage listen-qsos",
+                        QsoHead { label: format!("{} · {}", heard_label(&dialogue, hearing), dialogue.kind.label()),
+                            if hearing {
+                                button {
+                                    id: control_id("btn", "stop"),
+                                    class: "btn btn-secondary btn-sm",
+                                    onclick: move |_| on_stop.call(()),
+                                    Icon { name: IconName::Stop }
+                                    "Stop"
+                                }
                             }
                         }
+                        HeardDialogue { dialogue, hearing }
                     }
-                    p { id: "listen-show-means", class: "muted hint small", "{show_means}" }
-                }
-            }
-            div { class: "hero-actions",
-                if busy && !stop_on_stage {
-                    button {
-                        id: control_id("btn", "stop"),
-                        class: "btn btn-secondary",
-                        onclick: move |_| on_stop.call(()),
-                        Icon { name: IconName::Stop }
-                        "Stop"
-                    }
-                } else if !busy {
-                    if contest.is_some() {
-                        button {
-                            id: control_id("btn", "hear a qso"),
-                            class: "btn btn-primary",
-                            onclick: move |_| on_hear.call(()),
-                            Icon { name: IconName::Signal }
-                            "Hear a QSO"
+                } else {
+                    div { class: "card listen-stage",
+                        if streaming {
+                            if let Some(now) = now.clone() {
+                                StreamGlyph { now, by_letter: show == StreamShow::ByLetter }
+                            } else {
+                                p { class: "listen-glyph", "·−" }
+                            }
+                            if sent_now && let Some(last) = heard.last() {
+                                p { id: "listen-speed", class: "mono listen-speed", "{last.speed_label()}" }
+                            }
+                            p { id: "listen-now-says", class: "muted", style: "margin: 0.5rem 0 0;", role: "status",
+                                match &now {
+                                    Some(now) if now.sounding => "Playing now.",
+                                    Some(_) => "Just played. The next group is coming.",
+                                    None => "Listening…",
+                                }
+                            }
+                            if !earlier.is_empty() {
+                                p { class: "muted small", style: "margin: 0.9rem 0 0;", "Earlier groups" }
+                                div { class: "listen-heard",
+                                    for (i, group) in earlier.iter().enumerate() {
+                                        span {
+                                            class: if i + 1 == earlier.len() { "listen-heard-item latest" } else { "listen-heard-item" },
+                                            title: group.speed_label(),
+                                            "{group.text}"
+                                        }
+                                    }
+                                }
+                            }
+                        } else if let Some(ch) = current {
+                            div { class: "listen-glyph", "{ch}" }
+                            MorseBars { pattern: pattern.to_string() }
+                            p { class: "mono", style: "margin: 0; letter-spacing: 0.16em; color: var(--copper-deep); font-size: 0.9rem;",
+                                "{spoken}"
+                            }
+                            p { class: "muted", style: "margin: 0.5rem 0 0;",
+                                if current == newest { "Newest unlocked character" } else { "From your current pool" }
+                            }
+                        } else {
+                            p { class: "muted", "No characters in the pool." }
                         }
                     }
-                    if let Some(ch) = current {
-                        button {
-                            id: control_id("btn", "play"),
-                            class: if contest.is_some() { "btn btn-secondary" } else { "btn btn-primary" },
-                            onclick: move |_| on_play.call(ch.to_string()),
-                            Icon { name: IconName::Play }
-                            "Play {ch}"
+                }
+                if choosing {
+                    div { class: "field listen-show",
+                        span { class: "field-label", "Show a stream's groups" }
+                        div { class: "segmented", role: "group", aria_label: "Show a stream's groups",
+                            for (choice, label, _) in STREAM_SHOWS {
+                                Seg {
+                                    label,
+                                    active: show == choice,
+                                    onclick: move |_| on_show.call(choice),
+                                }
+                            }
                         }
-                    }
-                    button {
-                        id: control_id("btn", "play all"),
-                        class: "btn btn-secondary",
-                        disabled: html_bool(pool_empty),
-                        onclick: move |_| on_play.call(all_chars.clone()),
-                        Icon { name: IconName::Headphones }
-                        "Play all"
-                    }
-                    button {
-                        id: control_id("btn", "stream groups"),
-                        class: "btn btn-secondary",
-                        disabled: html_bool(pool_empty),
-                        onclick: move |_| on_stream.call(()),
-                        Icon { name: IconName::Repeat }
-                        "Stream groups"
+                        p { id: "listen-show-means", class: "muted hint small", "{show_means}" }
                     }
                 }
-                if can_float {
-                    button {
-                        id: control_id("btn", "floating window"),
-                        class: "btn btn-secondary",
-                        title: "Show the groups in a small window kept above your other programs",
-                        "aria-pressed": if floating { "true" } else { "false" },
-                        onclick: move |_| on_float.call(()),
-                        Icon { name: IconName::Sparkle }
-                        if floating { "Close floating window" } else { "Floating window" }
-                    }
-                    if floating {
+                div { class: "hero-actions",
+                    if busy && !stop_on_stage {
                         button {
-                            id: control_id("btn", "lock floating window"),
+                            id: control_id("btn", "stop"),
                             class: "btn btn-secondary",
-                            title: "Locked, clicks go through the floating window to the program underneath",
-                            "aria-pressed": if float_locked { "true" } else { "false" },
-                            onclick: move |_| on_float_lock.call(()),
-                            if float_locked { "Unlock floating window" } else { "Lock floating window (click-through)" }
+                            onclick: move |_| on_stop.call(()),
+                            Icon { name: IconName::Stop }
+                            "Stop"
                         }
-                        if !float_locked {
-                            p { id: "floating-hint", class: "muted", style: "margin: 0; font-size: 0.85rem;",
-                                "Drag it where you want it. To keep it above other windows, right-click it and choose Always on Top, then lock it."
+                    } else if !busy {
+                        if contest.is_some() {
+                            button {
+                                id: control_id("btn", "hear a qso"),
+                                class: "btn btn-primary",
+                                onclick: move |_| on_hear.call(()),
+                                Icon { name: IconName::Signal }
+                                "Hear a QSO"
+                            }
+                        }
+                        if let Some(ch) = current {
+                            button {
+                                id: control_id("btn", "play"),
+                                class: if contest.is_some() { "btn btn-secondary" } else { "btn btn-primary" },
+                                onclick: move |_| on_play.call(ch.to_string()),
+                                Icon { name: IconName::Play }
+                                "Play {ch}"
+                            }
+                        }
+                        button {
+                            id: control_id("btn", "play all"),
+                            class: "btn btn-secondary",
+                            disabled: html_bool(pool_empty),
+                            onclick: move |_| on_play.call(all_chars.clone()),
+                            Icon { name: IconName::Headphones }
+                            "Play all"
+                        }
+                        button {
+                            id: control_id("btn", "stream groups"),
+                            class: "btn btn-secondary",
+                            disabled: html_bool(pool_empty),
+                            onclick: move |_| on_stream.call(()),
+                            Icon { name: IconName::Repeat }
+                            "Stream groups"
+                        }
+                    }
+                    if can_float {
+                        button {
+                            id: control_id("btn", "floating window"),
+                            class: "btn btn-secondary",
+                            title: "Show the groups in a small window kept above your other programs",
+                            "aria-pressed": if floating { "true" } else { "false" },
+                            onclick: move |_| on_float.call(()),
+                            Icon { name: IconName::Sparkle }
+                            if floating { "Close floating window" } else { "Floating window" }
+                        }
+                        if floating {
+                            button {
+                                id: control_id("btn", "lock floating window"),
+                                class: "btn btn-secondary",
+                                title: "Locked, clicks go through the floating window to the program underneath",
+                                "aria-pressed": if float_locked { "true" } else { "false" },
+                                onclick: move |_| on_float_lock.call(()),
+                                if float_locked { "Unlock floating window" } else { "Lock floating window (click-through)" }
+                            }
+                            if !float_locked {
+                                p { id: "floating-hint", class: "muted", style: "margin: 0; font-size: 0.85rem;",
+                                    "Drag it where you want it. To keep it above other windows, right-click it and choose Always on Top, then lock it."
+                                }
                             }
                         }
                     }
                 }
-            }
-            if !busy {
-                LessonCard { on_lesson }
+                if !busy {
+                    LessonCard { on_lesson }
+                }
             }
         }
     }

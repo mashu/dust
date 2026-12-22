@@ -202,6 +202,48 @@ Speed card's ranges, as it did before: the callers' switch is theirs alone
 (§6.6), and group training's is not shown in Contest, so the sampler's
 `GroupSource::next_speed` draws none there.
 
+**QSOs between other stations** (as built, 2026-12-22) are Listen's other
+side, in every character set: the switch over the screen, "Characters and
+groups" or "QSOs". Neither end of them is you. It plays one conversation
+after another until Stop: a ragchew, a few QSOs of one contest station's,
+or a mix of the two (`QsoChoice`, `RagchewLength`,
+`crates/cw-core/src/settings/listen.rs`), kept with the settings and
+chosen on the screen, so Settings has no card for them. Nobody has to
+ask for the next: it starts by itself, a few seconds after the last. Skip
+leaves the one on for another, and so does a choice the one on is not of.
+The conversations come from `overhear` (`crates/cw-core/src/overheard.rs`):
+
+- A **contest's** are a run's, worked by the perfect operator as Hear a
+  QSO's are (`contest/overheard.rs`), but by a station drawn for them: a
+  call the contest's callers are drawn from, on either side of it, with
+  the name, state, zone, power, class and section it sends. It is heard a
+  little way into its contest (`ContestMachine::join_midway`), so its
+  serials and its callers' go on from what they have logged; a run of
+  yours still starts at 001. Its messages are then put in a voice of its
+  own (`resolve_station`) and heard through the receiver, nothing dry and
+  nothing muted, and each reply comes as long after them as it did.
+- A **ragchew** is two of ragchew's operators copying each other
+  ([`crates/ragchew-core`](../crates/ragchew-core)), each missing two
+  words in a hundred, so that now and then one asks for a repeat. Short,
+  Medium and Long run about 3, 8 and 14 minutes at 20 WPM, and the screen
+  says how long at your speed.
+
+Speed, tone, strength, sending style, noise, fading, QRM and the filter
+are the settings', as they are when a conversation starts; a contest's
+callers call in its habits and run style. Your level is not used: a QSO
+needs nearly every character, `=` and `?` among them, and the screen says
+so. Where the speed follows your copy, so do theirs, but nothing heard
+teaches the sampler. Nothing is scored or stored.
+
+What is sent shows as the stream's groups do (`StreamShow`): once it has
+been sent, letter by letter, or whole at the start, each line under its station's
+call. Letter by letter a station is named only once it has been heard out,
+as its call is still to be copied. The last 40 lines stay up, and stay
+once it stops, until something else plays or the screen is left. It plays
+on out of sight, as the stream does (`Preview::plays_on`,
+[platforms.md](platforms.md)); on a phone the lines heard meanwhile go up
+once the page is back (`Board`, `src/playback/overhear.rs`).
+
 **Hear a QSO** (as built, 2c) is offered where a learner meets the
 contest: first on Listen in Contest mode ("Hear a few QSOs of CQ WPX, or
 play one character, the pool, or a stream of groups"), and beside the

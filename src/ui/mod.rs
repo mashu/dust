@@ -27,6 +27,7 @@ pub mod home;
 pub mod lesson;
 pub mod letters;
 pub mod listen;
+pub mod listen_qsos;
 pub mod notice;
 pub mod odds;
 pub mod paddle;

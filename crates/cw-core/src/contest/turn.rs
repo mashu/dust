@@ -77,7 +77,7 @@ impl Fade {
     /// How a segment starting `start_sec` into a turn starting at `run_ms`
     /// fades, sent by a station whose path through the band's fading `qsb`,
     /// and its own `flutter`, starts `path_sec` in; none with neither.
-    pub(super) fn along(
+    pub(crate) fn along(
         qsb: Option<Qsb>,
         flutter: Option<Qsb>,
         path_sec: f64,
@@ -227,7 +227,7 @@ pub(super) fn your_voice(settings: &TrainingSettings, wpm: f64) -> StationVoice 
 
 /// How long `text` takes from `voice`, in seconds: what a turn's segment
 /// spans, worked out by the planner that plays it.
-pub(super) fn sending_sec(text: &str, settings: &TrainingSettings, voice: &StationVoice) -> f64 {
+pub(crate) fn sending_sec(text: &str, settings: &TrainingSettings, voice: &StationVoice) -> f64 {
     plan_morse_playback_for(text, settings, voice).duration_sec
 }
 

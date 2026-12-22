@@ -22,6 +22,7 @@
 //! - [`machine`]: the run itself, as a pure state machine.
 //! - [`bot`]: operators that work a run as a person would, and the QSOs
 //!   Hear a QSO plays.
+//! - [`overheard`]: QSOs between other stations, for the Listen screen.
 
 pub(crate) mod bot;
 mod caller;
@@ -30,6 +31,7 @@ mod clock;
 mod esm;
 mod machine;
 mod message;
+mod overheard;
 mod parse;
 mod place;
 mod qrm;
@@ -40,7 +42,7 @@ mod turn;
 
 #[cfg(test)]
 pub(crate) use crate::rulebook::QRS_MOST;
-pub use bot::{HeardQsos, HeardTurn, hear_qsos};
+pub use bot::{HeardQsos, HeardTurn, hear_qsos, qso_numbers};
 #[cfg(test)]
 pub(crate) use caller::{FLUTTER_DEPTH, FLUTTER_RATE_HZ};
 pub use check::{QsoCheck, QsoError, QsoText, check_qso};
@@ -51,6 +53,7 @@ pub use machine::{
     RowStatus, ShownText,
 };
 pub use message::MessagePart;
+pub(crate) use overheard::overhear_contest;
 pub use parse::{ExchangeState, ReadField, Reading, normalize_call, parse_exchange};
 pub use place::filter_capacity;
 #[cfg(test)]
@@ -59,6 +62,7 @@ pub(crate) use record::tells_speed;
 pub use record::{ContestRun, QsoRecord, RunErrors, RunQso, RunSummary, StoredLog};
 pub use score::{ContestScore, MyStation, Placed, ScoredQso, Tally, contest_score, rate_at};
 pub use source::CallSource;
+pub(crate) use turn::sending_sec;
 pub use turn::{Fade, MONITOR_LEVEL, Segment, Turn, plan_turn};
 
 pub use crate::rulebook::{

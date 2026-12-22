@@ -149,8 +149,8 @@ system puts the app behind instead, which pauses a session as any time out
 of sight does.
 
 Whatever else plays stops out of sight, on every build: the band preview,
-the letters, a sample, Hear a QSO. The stream of groups plays on, on every
-build: on the desktop and in a browser it is there to be copied while you
+the letters, a sample, Hear a QSO. The stream of groups and the QSOs
+between other stations play on, on every build: on the desktop and in a browser it is there to be copied while you
 work in another program or tab
 ([below](#copying-while-you-work-in-other-programs)), and on a phone to be
 listened to with the phone put away, on a drive say, the screen left to dim
@@ -159,11 +159,11 @@ and lock as it will. It holds no screen on.
 A phone stops an app nobody looks at, and its sound with it, unless the app
 says it is playing ([`src/keep_playing.rs`](../src/keep_playing.rs)):
 
-- **Android.** While the stream plays the activity runs a foreground
+- **Android.** While either plays the activity runs a foreground
   service of the media kind (`ListenService`, in
   [`android/MainActivity.kt`](../android/MainActivity.kt)), which shows
   that Dust is playing, keeps the app's process, and holds a wake lock so
-  the processor stays on for the stream's timers. The Gradle hook declares
+  the processor stays on for its timers. The Gradle hook declares
   the service and its permissions (`FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`), and the build checks
   they reached the APK (`check_android_listen_service`). No notification
@@ -175,14 +175,15 @@ says it is playing ([`src/keep_playing.rs`](../src/keep_playing.rs)):
   (`UIBackgroundModes`, in `Dioxus.toml`): with it, an app whose audio
   session plays runs on in the background. The session is the playback
   kind, mixed with others' (`src/audio/native.rs`), so a navigation app's
-  voice sounds over the groups.
-- **A browser on a phone** gives a page no say: there the stream stops
+  voice sounds over the groups or the QSOs.
+- **A browser on a phone** gives a page no say: there they stop
   when the browser stops the page.
 
 A webview out of sight may draw nothing, and the app waits on each drawing
 before it does anything else. So on a phone the stream writes nothing to
 draw while the page is out of sight: the groups heard meanwhile are shown
-once it is back (`loop_stream`, in `src/playback.rs`). Neither phone's
+once it is back (`loop_stream`, in `src/playback.rs`), and so are the lines
+of QSOs (`Board`, in `src/playback/overhear.rs`). Neither phone's
 part can be tried in CI, which type-checks the Rust for both and builds
 the Android app only for a release: each wants a try on a phone, screen
 off, before it is relied on.
@@ -584,8 +585,9 @@ window closes it too.
 On the Listen screen itself, **Show a stream's groups** chooses when a
 group's characters appear, kept with the settings (`playback.streamShow`):
 **After each group**, once it has been sent, to copy by ear and then check;
-**As it plays**, from the moment it starts, to read along; or **Letter by
-letter**, each just after it has sounded, as a flashcard turns. The group
+**Letter by letter**, each as it plays, just after it has sounded, as a
+flashcard turns; or **At the start**, the whole group from the moment it
+starts, to read along (saved as `asItPlays`, the name it had). The group
 the stream is on stands large, a dot in the place of each character not
 shown yet. Each character is at its brightest only while it is the one
 heard, and fades slowly, over some three seconds, from the moment it no

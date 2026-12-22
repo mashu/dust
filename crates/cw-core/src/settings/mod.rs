@@ -362,15 +362,19 @@ impl Default for CurriculumSettings {
     }
 }
 
-/// When the Listen screen's stream of groups shows a group's characters.
+/// When the Listen screen shows what it sends: the characters of a group
+/// of its stream, and of each transmission of its QSOs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StreamShow {
     /// Once the group has been sent: copied by ear, then checked.
     #[default]
     AfterGroup,
-    /// From the moment it starts: read along as it sounds.
-    AsItPlays,
+    /// The whole of it from the moment it starts: read along as it sounds.
+    /// Saved under the name it had while the screen called it that, which
+    /// read as though it were letter by letter.
+    #[serde(rename = "asItPlays")]
+    FromTheStart,
     /// Each character just after it has sounded, as a flashcard turns.
     ByLetter,
 }
@@ -407,6 +411,11 @@ pub struct PlaybackSettings {
     /// When the Listen screen's stream shows each group's characters. Older
     /// saves have no field and load after each group, as it always was.
     pub stream_show: StreamShow,
+    /// Which QSOs the Listen screen plays. Older saves have no field and
+    /// load a mix.
+    pub listen_qsos: QsoChoice,
+    /// How long its ragchews run.
+    pub listen_ragchew: RagchewLength,
     /// `[` is dit and `]` is dah on a USB keyer. Set when the paddles are wired the other way.
     pub paddle_swap: bool,
     /// The two keys right of P are the paddles, whatever the keyboard's
@@ -451,6 +460,8 @@ impl Default for PlaybackSettings {
             // install starts here.
             lock_input_during_group_playback: false,
             stream_show: StreamShow::AfterGroup,
+            listen_qsos: QsoChoice::Mix,
+            listen_ragchew: RagchewLength::Short,
             paddle_swap: false,
             paddle_keys_by_place: true,
             keyer_mode: KeyerMode::IambicB,
@@ -803,6 +814,7 @@ mod contest;
 mod contest_preset;
 mod curriculum;
 mod experience;
+mod listen;
 mod pool;
 mod ranges;
 mod reset;
@@ -821,6 +833,7 @@ pub use contest_preset::ContestPreset;
 pub(crate) use curriculum::LETTER_LEVEL_CEILING;
 pub use curriculum::LevelAxis;
 pub use experience::Experience;
+pub use listen::{QsoChoice, RagchewLength};
 pub use pool::{
     characters_in_play, compute_char_pool, current_practice_window, newest_unlocked,
     unlocked_practice_count,
@@ -2151,6 +2164,8 @@ mod tests {
         s.playback.fist_variation = 0.8;
         s.playback.lock_input_during_group_playback = true;
         s.playback.stream_show = StreamShow::ByLetter;
+        s.playback.listen_qsos = QsoChoice::AnyContest;
+        s.playback.listen_ragchew = RagchewLength::Long;
         s.playback.paddle_swap = true;
         s.playback.paddle_keys_by_place = false;
         s.playback.keyer_mode = KeyerMode::Ultimatic;

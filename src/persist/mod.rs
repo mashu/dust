@@ -703,6 +703,8 @@ pub(crate) mod tests {
         p.countdown_sec = 7;
         p.lock_input_during_group_playback = true;
         p.stream_show = cw_core::StreamShow::ByLetter;
+        p.listen_qsos = cw_core::QsoChoice::Contest(cw_core::ContestKind::Pota);
+        p.listen_ragchew = cw_core::RagchewLength::Long;
         p.paddle_swap = true;
         p.paddle_keys_by_place = false;
         p.keyer_mode = cw_core::KeyerMode::Ultimatic;

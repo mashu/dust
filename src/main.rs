@@ -77,20 +77,6 @@ fn stylesheet_head() -> String {
     format!("<style>{}</style>", crate::app::STYLESHEET)
 }
 
-/// The type faces' sheet, linked from a webview's head, so the faces are
-/// asked for as the page loads rather than once the app has mounted: they
-/// are `display=optional`, used only if they arrive in time for the first
-/// text. It must not hold up the first paint, which a phone with no network
-/// would wait on, so it loads as print media and switches itself on once it
-/// has arrived; until then, and offline, the system's faces stand in.
-#[cfg(not(feature = "web"))]
-fn font_head() -> String {
-    format!(
-        r#"<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{}" media="print" onload="this.media='all'">"#,
-        crate::app::FONT_CSS_URL
-    )
-}
-
 #[cfg(feature = "desktop")]
 fn themed_document_head() -> String {
     let mut head = String::from("<script>");
@@ -110,7 +96,7 @@ fn themed_document_head() -> String {
     head.push_str(
         "<style>html { background-attachment: scroll; background-repeat: no-repeat; }</style>",
     );
-    head.push_str(&font_head());
+    head.push_str(&webview_assets::font_head());
     head
 }
 
@@ -128,7 +114,7 @@ fn mobile_document_head() -> String {
         crate::app::VIEWPORT
     ));
     head.push_str(&stylesheet_head());
-    head.push_str(&font_head());
+    head.push_str(&webview_assets::font_head());
     head
 }
 

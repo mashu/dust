@@ -1,6 +1,6 @@
 [workspace]
-members = [".", "crates/cw-core"]
-default-members = ["crates/cw-core"]
+members = [".", "crates/cw-core", "crates/ragchew-core"]
+default-members = ["crates/cw-core", "crates/ragchew-core"]
 # Patched dependencies, not ours to build, test or lint.
 exclude = ["vendor"]
 resolver = "3"
@@ -218,6 +218,9 @@ silent-audio = []
 # that is most of the time the whole suite takes. A little optimisation for
 # the core alone keeps them quick without slowing anything else's build.
 [profile.test.package.cw-core]
+opt-level = 1
+# And ragchew's: thousands of QSOs written and read, each a few hundred words.
+[profile.test.package.ragchew-core]
 opt-level = 1
 
 # A sync passphrase is stretched over some twenty megabytes of memory, on

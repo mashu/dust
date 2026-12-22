@@ -395,7 +395,7 @@ button { cursor: pointer; touch-action: manipulation; background: none; border: 
 code, .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
 .group-text { font-family: "Dust Zero", "IBM Plex Mono", ui-monospace, monospace; }
 
-h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
+h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   font-family: Fraunces, Georgia, serif;
   font-optical-sizing: auto;
 }
@@ -1724,6 +1724,24 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
 /* A taller screen has room for more of them. */
 @media (min-height: 800px) { .qso-scroll { max-height: 18rem; } }
 .qso-waiting, .qso-stand-in, .qso-note { margin: 0; font-size: 0.85rem; }
+/* QSOs between other stations: each line under the call of who sent it, a
+   whole call wide, or over it where a phone leaves no room beside it. A
+   ragchew's over runs to several lines, so there is more room for them. */
+.over-buttons { display: flex; gap: 0.4rem; }
+.over-scroll { max-height: 20rem; }
+@media (min-height: 800px) { .over-scroll { max-height: 26rem; } }
+.over-line { align-items: baseline; }
+.over-who { flex: none; width: 5.6rem; font-family: "Dust Zero", "IBM Plex Mono", ui-monospace, monospace; font-size: 0.78rem; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
+.over-line .call { min-width: 0; line-height: 1.5; }
+.over-line.cq .over-who { color: var(--copper-deep); }
+.over-line.sounding .call { border-color: var(--copper); color: var(--ink); }
+.over-begins { padding-top: 0.6rem; margin-top: 0.3rem; border-top: 1px solid var(--line-strong); color: var(--ink-dim); }
+.over-begins:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
+@media (max-width: 520px) {
+  .over-line { flex-direction: column; align-items: stretch; gap: 0.15rem; }
+  .over-line .call { align-self: flex-start; }
+  .over-who { width: auto; }
+}
 /* A callsign is a dozen characters at most: its box is no wider. */
 .call-field input { max-width: 16rem; text-transform: uppercase; }
 /* The example in an empty box reads as written: "e.g.", not "E.G.". */
@@ -2335,7 +2353,11 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
     radial-gradient(120% 90% at 50% 0%, var(--copper-soft) 0%, transparent 62%),
     var(--surface);
 }
-.listen-glyph { font-size: 4.4rem; line-height: 1; margin: 0; letter-spacing: -0.03em; }
+/* What is heard, large, in the face it has everywhere else: the chips over
+   it, the groups under it, and what is typed in a session. In the headings'
+   face a group read as something else than the same one underneath, its
+   letters at odds with an = thin as a hair. */
+.listen-glyph { font-family: "Dust Zero", "IBM Plex Mono", ui-monospace, monospace; font-size: 4.4rem; font-weight: 700; line-height: 1; margin: 0; }
 /* QSOs heard read line by line, from the left, as the card's QSO does. */
 .listen-qsos { text-align: left; display: grid; gap: 0.6rem; }
 .listen-speed { margin: 0.45rem 0 0; font-size: 0.85rem; letter-spacing: 0.08em; color: var(--copper-deep); }
@@ -2385,6 +2407,9 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
    and stands so until the next starts. A dot holds the place of each
    character still to come. */
 .listen-now {
+  /* As large as leaves a long group room on a phone: each character takes
+     two thirds of its size, its gap in it. */
+  font-size: min(4.4rem, calc((100vw - 5.5rem) / (var(--chars, 1) * 0.68)));
   display: flex;
   justify-content: center;
   gap: 0.06em;

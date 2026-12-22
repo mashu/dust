@@ -258,12 +258,26 @@ fn floating_builder() -> WindowBuilder {
         .with_inner_size(LogicalSize::new(340.0, 132.0))
 }
 
+/// Its groups are in the main window's face, slashed zero and all: a page of
+/// its own, it has to ask for that face itself, and showed them in whatever
+/// face the system had for code.
 fn floating_head() -> String {
     format!(
-        "<script>{}</script><style>{}</style>",
+        "<script>{}</script><style>{}{}</style>{}",
         crate::webview_assets::KEEP_RUNNING_JS,
-        FLOATING_CSS
+        zero_faces(),
+        FLOATING_CSS,
+        crate::webview_assets::font_head()
     )
+}
+
+/// The slashed zero's faces, out of the app's stylesheet, which is no use
+/// here whole: it lays out the app's own page.
+fn zero_faces() -> &'static str {
+    crate::app::STYLESHEET
+        .split_once("/* dust-zero:begin */")
+        .and_then(|(_, rest)| rest.split_once("/* dust-zero:end */"))
+        .map_or("", |(faces, _)| faces)
 }
 
 const FLOATING_CSS: &str = r#"
@@ -295,6 +309,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 }
 .floating:hover .floating-close { opacity: 0.45; }
 .floating-close:hover { opacity: 1 !important; }
+.floating-group, .floating-earlier { font-family: "Dust Zero", "IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, monospace; }
 .floating-group { font-size: 2.5rem; line-height: 1.1; letter-spacing: 0.14em; white-space: nowrap; }
 .floating-speed { margin-top: 0.3rem; font-size: 0.8rem; letter-spacing: 0.08em; opacity: 0.75; }
 .floating-earlier { margin-top: 0.3rem; font-size: 0.85rem; letter-spacing: 0.1em; opacity: 0.5; white-space: nowrap; }
@@ -448,6 +463,21 @@ mod tests {
         assert!(!html.contains("LOCKED"));
         assert!(html.contains("floating-close"));
         assert!(html.contains("right-click for Always on Top"));
+    }
+
+    /// Its groups are in the face the main window has them in, which its page
+    /// asks for: the letters' sheet, and the slashed zero's two faces and
+    /// nothing else of the app's stylesheet.
+    #[test]
+    fn its_groups_are_in_the_main_windows_face() {
+        let head = floating_head();
+        assert!(head.contains("family=IBM+Plex+Mono"), "the sheet is linked");
+        assert_eq!(head.matches("@font-face").count(), 2);
+        assert_eq!(head.matches(r#"font-family: "Dust Zero";"#).count(), 2);
+        assert!(FLOATING_CSS.contains(
+            r#".floating-group, .floating-earlier { font-family: "Dust Zero", "IBM Plex Mono""#
+        ));
+        assert!(!head.contains(".app-root"), "none of the app's own rules");
     }
 
     #[test]
