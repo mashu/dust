@@ -873,6 +873,14 @@ impl Heard {
     }
 }
 
+/// What of a contest went before a run of it: how long, and the QSOs you
+/// had logged ([`ContestMachine::join_midway`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Before {
+    pub(super) ms: u64,
+    pub(super) qsos: u32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Station {
     caller: Caller,
@@ -1322,6 +1330,9 @@ pub struct ContestMachine<S> {
     taught: usize,
     /// Your next serial: QSOs logged, plus one.
     serial: u32,
+    /// What of its contest went before the run: nothing but for a run taken
+    /// as a stretch of a longer one ([`Self::join_midway`]).
+    before: Before,
     /// The speed you send at, in WPM: your speed as set, moved by − / +.
     my_wpm: f64,
     /// The speed of each message you sent.
@@ -1409,6 +1420,7 @@ impl<S: CallSource> ContestMachine<S> {
             entries: Vec::new(),
             taught: 0,
             serial: 1,
+            before: Before::default(),
             my_wpm,
             sent_wpm: Vec::new(),
             lead_ms: 0,
@@ -1620,6 +1632,27 @@ impl<S: CallSource> ContestMachine<S> {
     /// to its own clock. Until it is set, a run greets as in the afternoon.
     pub fn set_local_hour(&mut self, hour: u32) {
         self.greeting = greeting(hour);
+    }
+
+    /// Take the run for a stretch of a longer one, `before` having gone
+    /// already: your serials go on from the QSOs logged then, and callers
+    /// send theirs from as far along their logs. For QSOs overheard, which
+    /// are a station's in the midst of its contest: a run of yours starts
+    /// at its first QSO. Said before any exchange goes out, as one sent
+    /// keeps its serial.
+    pub(super) fn join_midway(&mut self, before: Before) {
+        self.before = before;
+        for station in &mut self.stations {
+            station.caller.join_midway(before.ms);
+        }
+    }
+
+    /// The call of each station that has called, by its number
+    /// ([`Sender::Caller`]).
+    pub(super) fn callers_calls(&self) -> impl Iterator<Item = &str> {
+        self.stations
+            .iter()
+            .map(|station| station.caller.call.text.as_str())
     }
 
     /// The run as the screen shows it. Nothing in it moves with the time
@@ -2983,7 +3016,11 @@ impl<S: CallSource> ContestMachine<S> {
 
     /// Your serial as your exchange sends it; none in a contest without one.
     fn serial_sent(&self) -> u32 {
-        if self.rules.serial { self.serial } else { 0 }
+        if self.rules.serial {
+            self.before.qsos + self.serial
+        } else {
+            0
+        }
     }
 
     /// Put a turn on the air: `mine`, then each of `replying` after its
@@ -4319,6 +4356,7 @@ impl<S: CallSource> ContestMachine<S> {
         if let Some(speed) = self.source.next_speed(&self.settings) {
             caller.send_at(speed);
         }
+        caller.join_midway(self.before.ms);
         self.stations.push(Station {
             caller,
             heard: Heard::default(),

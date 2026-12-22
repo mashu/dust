@@ -113,7 +113,8 @@ class MainActivity : WryActivity() {
         }
     }
 
-    /// Keep the app running while the stream of groups plays (`on`), or let
+    /// Keep the app running while the stream of groups, or QSOs between
+    /// other stations, play on the Listen screen (`on`), or let
     /// the system stop it out of sight again as it stops any app: the
     /// service started, or told to stop itself (ListenService). Called on
     /// this thread, over JNI (src/keep_playing.rs).
@@ -215,8 +216,8 @@ class MainActivity : WryActivity() {
     }
 }
 
-/// What tells Android that Dust is playing, while the stream of groups
-/// plays: a foreground service of the media kind, with the notice one must
+/// What tells Android that Dust is playing, while the stream of groups, or
+/// QSOs between other stations, play: a foreground service of the media kind, with the notice one must
 /// show. While it runs the system keeps the app's process with the screen
 /// dark or another app in front, where it stops any other, and its wake
 /// lock keeps the processor on for the stream's timers. The sound itself
@@ -296,7 +297,7 @@ class ListenService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Dust")
-            .setContentText("Playing a stream of groups")
+            .setContentText("Playing from the Listen screen")
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)

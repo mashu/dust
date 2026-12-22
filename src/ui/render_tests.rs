@@ -6480,3 +6480,139 @@ mod interactions {
         });
     }
 }
+
+/// Listen's QSOs, in every character set: nothing said of the stations
+/// before they are heard, every kind to choose and each with an id of its
+/// own, a ragchew's length only where one may come, at your speed; and what
+/// was heard under the call of who sent it, a conversation under what it
+/// is, with Stop above it.
+#[test]
+fn listens_qsos_show_what_to_hear_and_what_was_heard() {
+    use crate::state::{Overheard, OverheardLine, OverheardWho};
+    use crate::ui::listen_qsos::ListenQsos;
+    use cw_core::{ContestKind, QsoChoice, QsoKind, RagchewLength};
+    let shown = |choice: QsoChoice, overheard: Option<Overheard>, playing: bool| {
+        render_props(
+            |props: (QsoChoice, Option<Overheard>, bool)| {
+                let (choice, overheard, playing) = props;
+                let mut settings = TrainingSettings::default();
+                settings.playback.listen_qsos = choice;
+                settings.playback.listen_ragchew = RagchewLength::Long;
+                settings.playback.char_wpm_min = 20.0;
+                settings.playback.char_wpm_max = 20.0;
+                rsx! {
+                    ListenQsos {
+                        settings,
+                        playing,
+                        overheard,
+                        on_play: move |()| {},
+                        on_stop: move |()| {},
+                        on_choice: move |_| {},
+                        on_length: move |_| {},
+                        on_show: move |_| {},
+                    }
+                }
+            },
+            (choice, overheard, playing),
+        )
+    };
+    let idle = shown(QsoChoice::Mix, None, false);
+    assert!(idle.contains("Two other stations"), "{idle}");
+    assert!(idle.contains("id=\"btn-play-qsos\""));
+    assert!(!idle.contains("btn-stop"));
+    let play = idle.find("btn-play-qsos").expect("Play");
+    let choices = idle.find("QSOs to hear").expect("choices");
+    assert!(
+        play < choices,
+        "Play before the choices, in sight on a phone"
+    );
+    assert!(
+        idle.contains("a long ragchew lasts about 14 minutes"),
+        "{idle}"
+    );
+    assert!(idle.contains("Your level is not used here"));
+    assert!(!idle.contains("Any contest"), "no contest to choose yet");
+    let contests = shown(QsoChoice::Contest(ContestKind::Pota), None, false);
+    for kind in ContestKind::ALL {
+        assert!(
+            contests.contains(&format!(">{}<", kind.label())),
+            "{kind:?}"
+        );
+    }
+    assert!(!contests.contains("Ragchew length"), "none to come");
+    let ids: Vec<&str> = contests
+        .split(" id=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    let mut unique = ids.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), ids.len(), "{ids:?}");
+
+    let line = |send, who, text: &str, conversation, kind, qso| OverheardLine {
+        send,
+        who,
+        calls_cq: send == 0,
+        text: text.to_string(),
+        sounding: send == 3,
+        conversation,
+        kind,
+        qso,
+    };
+    let call = |call: &str| OverheardWho::Call(call.to_string());
+    let wpx = QsoKind::Contest(ContestKind::Wpx);
+    let heard = Overheard {
+        kind: QsoKind::Ragchew,
+        lines: vec![
+            line(0, call("K5XYZ"), "CQ K5XYZ TEST", 1, wpx, 1),
+            line(1, OverheardWho::Qrm, "QRL?", 1, wpx, 1),
+            line(2, call("G4ABC"), "G4ABC", 1, wpx, 2),
+            line(3, OverheardWho::NotYet, "CQ CQ DE", 2, QsoKind::Ragchew, 1),
+        ],
+    };
+    let on = shown(QsoChoice::Mix, Some(heard.clone()), true);
+    assert!(
+        on.contains(">Ragchew</div>"),
+        "the head says what is on: {on}"
+    );
+    let at = |text: &str| on.find(text).unwrap_or_else(|| panic!("no {text}: {on}"));
+    assert!(at("id=\"btn-stop\"") < at("over-line"), "Stop above");
+    assert!(at(">CQ WPX</li>") < at(">K5XYZ<"));
+    assert!(at(">G4ABC<") < at(">Ragchew</li>"));
+    assert_eq!(on.matches("class=\"over-begins").count(), 2);
+    assert_eq!(on.matches("qso-next").count(), 1, "the second QSO apart");
+    assert!(on.contains(">QRM<"));
+    assert!(
+        on.contains(">…<"),
+        "nobody named before their call is heard"
+    );
+    assert_eq!(on.matches(" sounding").count(), 1);
+    assert!(!on.contains("btn-play-qsos"), "Stop and Next in its place");
+    // The only conversation is named once: over its lines as it plays, and
+    // among them once it has stopped.
+    let only = Overheard {
+        kind: wpx,
+        lines: heard.lines[..3].to_vec(),
+    };
+    let named = |playing| {
+        let html = shown(QsoChoice::Ragchew, Some(only.clone()), playing);
+        (
+            html.matches(">CQ WPX</div>").count(),
+            html.matches(">CQ WPX</li>").count(),
+        )
+    };
+    assert_eq!((named(true), named(false)), ((1, 0), (0, 1)));
+    let stopped = shown(QsoChoice::Mix, Some(heard), false);
+    assert!(stopped.contains("QSOs heard"));
+    assert!(stopped.contains(">K5XYZ<"), "what was heard stays");
+    assert!(!stopped.contains(" sounding"));
+    // Stopped before a line was heard: as it was.
+    let none = Overheard {
+        kind: wpx,
+        lines: Vec::new(),
+    };
+    assert!(shown(QsoChoice::Mix, Some(none.clone()), true).contains("Listening…"));
+    let stopped = shown(QsoChoice::Mix, Some(none), false);
+    assert!(stopped.contains("Two other stations"), "{stopped}");
+}

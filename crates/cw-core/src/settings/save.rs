@@ -628,7 +628,7 @@ mod tests {
     use super::*;
     use crate::rulebook::CallerOdds;
     use crate::sequences::{PresetId, SequenceChoice};
-    use crate::settings::{AgcDecay, Aim, FilterShape, SettingsSection};
+    use crate::settings::{AgcDecay, Aim, FilterShape, QsoChoice, RagchewLength, SettingsSection};
 
     fn load(json: serde_json::Value) -> TrainingSettings {
         serde_json::from_value(json).expect("a save should load")
@@ -1139,6 +1139,27 @@ mod tests {
     /// Read from `save` as the app reads it where every key reads.
     fn read_keeping(save: Value) -> TrainingSettings {
         kept(load(save.clone()), save)
+    }
+
+    /// What a later build plays on Listen is kept as any other value this
+    /// build cannot read: a contest it has and this one has not reads as a
+    /// mix here, and is there again in that build, unless another was
+    /// chosen meanwhile.
+    #[test]
+    fn a_later_builds_qsos_to_hear_are_kept() {
+        let settings = read_keeping(serde_json::json!({
+            "listenQsos": "cwt", "listenRagchew": "epic",
+        }));
+        assert_eq!(settings.playback.listen_qsos, QsoChoice::Mix);
+        assert_eq!(settings.playback.listen_ragchew, RagchewLength::Short);
+        let written = serde_json::to_value(&settings).expect("settings write");
+        assert_eq!(written["listenQsos"], "cwt");
+        assert_eq!(written["listenRagchew"], "epic");
+        let mut chosen = settings;
+        chosen.playback.listen_qsos = QsoChoice::Ragchew;
+        let written = serde_json::to_value(chosen.clamp()).expect("settings write");
+        assert_eq!(written["listenQsos"], "ragchew");
+        assert_eq!(written["listenRagchew"], "epic");
     }
 
     /// A value this build cannot read is kept, and written back in its

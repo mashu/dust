@@ -12,7 +12,9 @@ pub use answer::{AnswerOutbox, TypedAnswer};
 pub use entry::{ContestEntry, typed_len_max};
 pub use keep::{keep_and_show, keep_cut_off, settle_level};
 pub use live::{Live, LiveContest, LiveSession};
-pub use preview::{Dialogue, DialogueLine, HeardGroup, Preview, StreamNow};
+pub use preview::{
+    Dialogue, DialogueLine, HeardGroup, Overheard, OverheardLine, OverheardWho, Preview, StreamNow,
+};
 pub use sync::SyncStatus;
 
 use std::cell::RefCell;
@@ -22,8 +24,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use cw_core::{
-    ContestView, GroupSession, Lesson, Sampler, SamplerPrior, SessionResult, SettingsSection,
-    TrainingSettings,
+    ContestView, GroupSession, Lesson, QsoKind, Sampler, SamplerPrior, SessionResult,
+    SettingsSection, TrainingSettings,
 };
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -206,6 +208,9 @@ pub struct AppCtx {
     /// What Hear a QSO has played, as far as it has been heard: kept once it
     /// ends, until something else plays or the screen is left.
     pub dialogue: Signal<Option<Dialogue>>,
+    /// The QSOs overheard on Listen, as far as they show: kept once they are
+    /// stopped, until something else plays or the screen is left.
+    pub overheard: Signal<Option<Overheard>>,
     /// The open answer box's text, on its way to the session.
     pub answer: AnswerOutbox,
     /// The run's Call and Exchange fields, as typed.
@@ -362,6 +367,7 @@ impl AppCtx {
                 stream_heard: Signal::new(Vec::new()),
                 stream_now: Signal::new(None),
                 dialogue: Signal::new(None),
+                overheard: Signal::new(None),
                 answer: AnswerOutbox::new(),
                 entry: ContestEntry::new(),
                 tour: Signal::new(None),
@@ -842,6 +848,17 @@ impl AppCtx {
         matches!(*self.screen.peek(), Screen::Training)
             || self.runtime.peek().is_some()
             || self.contest.peek().is_some()
+    }
+
+    /// Whether QSOs between other stations are playing, and `is` so of what
+    /// the conversation on is.
+    pub fn overhears(self, is: impl FnOnce(QsoKind) -> bool) -> bool {
+        self.preview.peek().is_overheard()
+            && self
+                .overheard
+                .peek()
+                .as_ref()
+                .is_some_and(|heard| is(heard.kind))
     }
 
     /// Store the settings as they are now, clamped, unless they are stored
@@ -2737,6 +2754,7 @@ impl AppCtx {
         self.stream_heard.set(Vec::new());
         self.stream_now.set(None);
         self.dialogue.set(None);
+        self.overheard.set(None);
         self.lesson.set(None);
         self.screen.set(to);
     }

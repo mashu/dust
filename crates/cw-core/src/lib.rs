@@ -26,6 +26,7 @@ mod machine;
 mod mono;
 mod morse;
 mod numeric;
+mod overheard;
 mod recognition;
 mod rng;
 mod rulebook;
@@ -76,9 +77,9 @@ pub use contest::{
     SerialModel, ShownText, Side, Sides, StoredLog, Styles, Tally, TuCall, Turn, WPX_SERIALS,
     check_qso, contest_score, corner_shares, cut_power, cut_serial, cut_zone, esm, filter_capacity,
     greeting, hear_qsos, home_continent, home_country, into_shape, keyed_token, loggable,
-    message_text, normalize_call, parse_exchange, place_name, plan_turn, rate_at, read_number,
-    section_name, send_power, send_report, send_serial, send_zone, shape_corners, shares_without,
-    space_to_call, toggle_corner,
+    message_text, normalize_call, parse_exchange, place_name, plan_turn, qso_numbers, rate_at,
+    read_number, section_name, send_power, send_report, send_serial, send_zone, shape_corners,
+    shares_without, space_to_call, toggle_corner,
 };
 pub use endurance::{
     DROP_POINTS, ENDURANCE_MIN_SESSIONS, Endurance, EndurancePoint, GROUPS_A_STRETCH,
@@ -99,6 +100,7 @@ pub use machine::{
 };
 pub use mono::MonoMs;
 pub use morse::{MAX_DIGITS_LEVEL, morse_for};
+pub use overheard::{OverheardQsos, OverheardTurn, QsoKind, overhear};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use recognition::first_key_late_ms;
 pub use recognition::{
@@ -126,13 +128,13 @@ pub use settings::{
     MY_CALL_MAX, MY_NAME_MAX, MY_POWER_MAX, MY_SENDING_MAX_DB, MY_SENDING_OFF_DB, MY_ZONE_MAX,
     MixedAutoLevelAxis, NUM_GROUPS_MAX, NUM_GROUPS_MIN, PILEUP_LEVEL_MAX_DB, PILEUP_LEVEL_MIN_DB,
     PILEUP_SPREAD_MAX, PILEUP_SPREAD_MIN, PlaybackSettings, PracticeWindow, QSB_DEPTH_MAX_DB,
-    QSB_RATE_MAX_HZ, QSB_RATE_MIN_HZ, RF_GAIN_MAX_DB, RF_GAIN_MIN_DB, RangeSetting, RangeValues,
-    SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ, STARTER_WORDS, STATIONS_MAX, STATIONS_MIN,
-    STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, SettingsSection, SpeedPath, StreamShow, StyleChoice,
-    TrainingSettings, UnreadValue, VOLUME_MAX, VOLUME_MIN, WORD_LIST_MAX, WPM_MAX, WPM_MIN,
-    WordList, adaptive_speed_on, adapts_group_size, adapts_speed, aim_section, characters_in_play,
-    class_reading, clean_word, compute_char_pool, current_practice_window, newest_unlocked,
-    power_reading, section_code, state_code, unlocked_practice_count,
+    QSB_RATE_MAX_HZ, QSB_RATE_MIN_HZ, QsoChoice, RF_GAIN_MAX_DB, RF_GAIN_MIN_DB, RagchewLength,
+    RangeSetting, RangeValues, SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ, STARTER_WORDS, STATIONS_MAX,
+    STATIONS_MIN, STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, SettingsSection, SpeedPath, StreamShow,
+    StyleChoice, TrainingSettings, UnreadValue, VOLUME_MAX, VOLUME_MIN, WORD_LIST_MAX, WPM_MAX,
+    WPM_MIN, WordList, adaptive_speed_on, adapts_group_size, adapts_speed, aim_section,
+    characters_in_play, class_reading, clean_word, compute_char_pool, current_practice_window,
+    newest_unlocked, power_reading, section_code, state_code, unlocked_practice_count,
 };
 pub use span::LengthForecast;
 pub use speed::SpeedForecast;

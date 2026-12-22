@@ -1724,6 +1724,24 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
 /* A taller screen has room for more of them. */
 @media (min-height: 800px) { .qso-scroll { max-height: 18rem; } }
 .qso-waiting, .qso-stand-in, .qso-note { margin: 0; font-size: 0.85rem; }
+/* QSOs between other stations: each line under the call of who sent it, a
+   whole call wide, or over it where a phone leaves no room beside it. A
+   ragchew's over runs to several lines, so there is more room for them. */
+.over-buttons { display: flex; gap: 0.4rem; }
+.over-scroll { max-height: 20rem; }
+@media (min-height: 800px) { .over-scroll { max-height: 26rem; } }
+.over-line { align-items: baseline; }
+.over-who { flex: none; width: 5.6rem; font-family: "Dust Zero", "IBM Plex Mono", ui-monospace, monospace; font-size: 0.78rem; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
+.over-line .call { min-width: 0; line-height: 1.5; }
+.over-line.cq .over-who { color: var(--copper-deep); }
+.over-line.sounding .call { border-color: var(--copper); color: var(--ink); }
+.over-begins { padding-top: 0.6rem; margin-top: 0.3rem; border-top: 1px solid var(--line-strong); color: var(--ink-dim); }
+.over-begins:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
+@media (max-width: 520px) {
+  .over-line { flex-direction: column; align-items: stretch; gap: 0.15rem; }
+  .over-line .call { align-self: flex-start; }
+  .over-who { width: auto; }
+}
 /* A callsign is a dozen characters at most: its box is no wider. */
 .call-field input { max-width: 16rem; text-transform: uppercase; }
 /* The example in an empty box reads as written: "e.g.", not "E.G.". */

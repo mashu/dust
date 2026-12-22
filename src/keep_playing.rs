@@ -1,5 +1,5 @@
-//! Keeps the app running while the stream of groups plays with a phone's
-//! screen dark, or another app in front: listened to with the phone put
+//! Keeps the app running while the stream of groups, or QSOs between other
+//! stations, play with a phone's screen dark, or another app in front: listened to with the phone put
 //! away, on a drive say, the screen left to dim and lock as it will.
 //!
 //! A phone stops an app nobody looks at, sooner or later, and its sound
@@ -19,7 +19,7 @@
 //!   on a phone gives a page no say: there the stream stops when the
 //!   browser stops the page.
 //!
-//! Only the stream is kept. A session and a contest run pause out of sight
+//! Only those two are kept ([`Preview::plays_on`]). A session and a contest run pause out of sight
 //! (`crate::page_hidden`), as answering them takes the screen, and the
 //! other previews stop.
 
@@ -27,10 +27,10 @@ use dioxus::prelude::*;
 
 use crate::state::Preview;
 
-/// Ask the system to keep the app running for exactly as long as the
-/// stream of groups plays.
+/// Ask the system to keep the app running for exactly as long as what is
+/// listened to out of sight plays.
 pub fn use_keep_playing(preview: Signal<Preview>) {
-    let wanted = use_memo(move || preview.read().is_stream());
+    let wanted = use_memo(move || preview.read().plays_on());
     // What was last asked for, so starting up off asks for nothing.
     let mut held = use_hook(|| CopyValue::new(false));
     use_effect(move || {
@@ -112,6 +112,34 @@ pub(crate) mod tests {
             ui.with_app(|_| crate::page_hidden::hide_page());
             ui.advance(10_000).await;
             ui.with_app(|_| crate::page_hidden::show_page());
+            ui.advance(2_000).await;
+            assert_eq!(asked(), [true], "kept all the while");
+            ui.click("btn-stop");
+            assert_eq!(asked(), [true, false]);
+        });
+    }
+
+    /// And so while QSOs between other stations play, one conversation
+    /// after another, and as one is left for the next.
+    #[test]
+    fn the_app_is_kept_running_while_qsos_are_overheard() {
+        run(|| async {
+            ASKED.with(|asked| asked.borrow_mut().clear());
+            let (mut ui, recorder) = Ui::app_with_settings(test_settings());
+            ui.click("btn-listen-to-letters");
+            ui.click("seg-qsos");
+            assert_eq!(asked(), Vec::<bool>::new(), "nothing plays yet");
+            ui.click("btn-play-qsos");
+            assert_eq!(asked(), [true]);
+            ui.with_app(|_| crate::page_hidden::hide_page());
+            let sent = recorder.starts().len();
+            assert!(
+                ui.run_until(60_000, |_| recorder.starts().len() > sent)
+                    .await,
+                "it plays on out of sight"
+            );
+            ui.with_app(|_| crate::page_hidden::show_page());
+            ui.click("btn-next-qso");
             ui.advance(2_000).await;
             assert_eq!(asked(), [true], "kept all the while");
             ui.click("btn-stop");

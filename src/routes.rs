@@ -7,7 +7,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use cw_core::{CharSetMode, SessionEvent, TrainingSettings, compute_char_pool};
+use cw_core::{
+    CharSetMode, QsoChoice, QsoKind, RagchewLength, SessionEvent, TrainingSettings,
+    compute_char_pool,
+};
 use dioxus::prelude::*;
 
 use crate::lesson_runtime;
@@ -182,13 +185,13 @@ fn use_qsos_follow(ctx: AppCtx) {
 /// While a screen that plays anything is up, the page going out of sight
 /// stops what it plays, as it pauses a run: the band, letters or QSOs
 /// played to nobody are only to be heard again, and stopping is all a
-/// preview needs. The stream of groups plays on: heard out of sight is
-/// what it is for, copied while you work in another program or listened to
-/// with a phone put away ([`crate::keep_playing`]).
+/// preview needs. The stream of groups plays on, and so do QSOs overheard:
+/// heard out of sight is what they are for, copied while you work in
+/// another program or listened to with a phone put away ([`crate::keep_playing`]).
 fn use_preview_stop_when_hidden(ctx: AppCtx, slot: &'static str) {
     use_page_hidden(slot, move || {
         let preview = ctx.preview.peek().clone();
-        if preview != Preview::Idle && !preview.is_stream() {
+        if preview != Preview::Idle && !preview.plays_on() {
             ctx.stop_audio();
         }
     });
@@ -369,6 +372,21 @@ fn ListenRoute() -> Element {
     let mut settings = ctx.settings;
     let on_show = use_callback(move |show| settings.write().playback.stream_show = show);
     let on_hear = use_callback(move |()| playback::start_qsos(ctx));
+    let on_overhear = use_callback(move |()| playback::start_overhearing(ctx));
+    // What is on is left for another only where it is not of the new choice.
+    let on_qsos = use_callback(move |choice: QsoChoice| {
+        settings.write().playback.listen_qsos = choice;
+        if ctx.overhears(|on| !choice.includes(on)) {
+            playback::start_overhearing(ctx);
+        }
+    });
+    let on_ragchew = use_callback(move |length: RagchewLength| {
+        let changed = settings.peek().playback.listen_ragchew != length;
+        settings.write().playback.listen_ragchew = length;
+        if changed && ctx.overhears(|on| on == QsoKind::Ragchew) {
+            playback::start_overhearing(ctx);
+        }
+    });
     let mut dialogue = ctx.dialogue;
     let on_put_away = use_callback(move |()| dialogue.set(None));
     let on_stop = use_callback(move |()| ctx.stop_audio());
@@ -410,6 +428,11 @@ fn ListenRoute() -> Element {
             on_show,
             hearing: preview.is_qsos(),
             dialogue: ctx.dialogue.read().clone(),
+            overhearing: preview.is_overheard(),
+            overheard: ctx.overheard.read().clone(),
+            on_overhear,
+            on_qsos,
+            on_ragchew,
             on_play,
             on_stream,
             on_hear,

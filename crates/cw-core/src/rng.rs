@@ -147,6 +147,12 @@ impl SplitMix64 {
     pub fn fork(&self, stream: u64) -> Self {
         Self::new(mix(self.state ^ mix(stream)))
     }
+
+    /// A seed for another generator, drawn from this one.
+    pub fn seed(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(SPLITMIX_GAMMA);
+        mix(self.state)
+    }
 }
 
 /// SplitMix64's state increment.
