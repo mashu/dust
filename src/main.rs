@@ -24,6 +24,7 @@ mod history;
 mod jvm;
 mod keep_awake;
 mod keep_playing;
+mod lesson_runtime;
 #[cfg(test)]
 mod lifecycle_walk;
 #[cfg(all(feature = "desktop", target_os = "linux"))]

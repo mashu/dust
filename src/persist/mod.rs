@@ -65,8 +65,8 @@ use settings::{load_settings_from, unmarked};
 pub trait Store {
     fn load_theme(&self) -> String;
     fn save_theme(&self, theme: &str);
-    /// Whether the guided setup has been opened on this install: it opens by
-    /// itself on a first launch only.
+    /// Whether the learner has chosen where to start on this install, the
+    /// first lesson or the guided setup: they are asked until they have.
     fn tutorial_done(&self) -> bool;
     fn mark_tutorial_done(&self);
     /// Whether the learner has been told that the keys right of P are the

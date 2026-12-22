@@ -568,6 +568,10 @@ fn joining_takes_up_the_theme_counters_and_marks() {
         );
         assert_eq!(harness.store.load_theme(), "dark");
         assert!(harness.store.tutorial_done());
+        assert!(
+            harness.in_app(|| *harness.ctx.welcomed.peek()),
+            "still asked where to start, though the other device was told"
+        );
         assert_eq!(
             harness.store.load_auto_counters(&koch),
             AutoLevelCounters { above: 2, below: 0 }

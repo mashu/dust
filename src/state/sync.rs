@@ -1309,8 +1309,9 @@ impl AppCtx {
         }
     }
 
-    /// Take up what a sync stored here: the history it changed, and the
-    /// theme it took, for the app's shell to show.
+    /// Take up what a sync stored here: the history it changed, the theme it
+    /// took, for the app's shell to show, and that another device has been
+    /// past its first launch, which ends this one's.
     fn take_up_synced(self, synced: &Synced) {
         if synced.changed_history() {
             self.take_up_store();
@@ -1318,6 +1319,9 @@ impl AppCtx {
         if let Some(theme) = &synced.theme {
             let mut shown = self.sync.theme;
             shown.set(Some(theme.clone()));
+        }
+        if synced.tour_done {
+            self.chose_a_start();
         }
     }
 

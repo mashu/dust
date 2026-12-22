@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 
 use crate::state::{Dialogue, HeardGroup, StreamNow};
 use crate::ui::hear_qso::{HeardDialogue, QsoHead, heard_label};
+use crate::ui::lesson::LessonCard;
 use crate::ui::widgets::{Icon, IconName, Seg, control_id, html_bool};
 
 /// When the stream shows a group's characters, each choice with what its
@@ -111,9 +112,18 @@ fn chip_id(ch: char) -> String {
     }
 }
 
+/// `pattern` as an operator says it: "dah di dah" for K's.
+pub fn spoken(pattern: &str) -> String {
+    let said: Vec<&str> = pattern
+        .chars()
+        .map(|symbol| if symbol == '.' { "di" } else { "dah" })
+        .collect();
+    said.join(" ")
+}
+
 /// Dots and dashes drawn as keyed elements rather than punctuation.
 #[component]
-fn MorseBars(pattern: String) -> Element {
+pub fn MorseBars(pattern: String) -> Element {
     rsx! {
         div { class: "listen-morse", "aria-hidden": "true",
             for symbol in pattern.chars() {
@@ -149,6 +159,9 @@ pub fn ListenView(
     /// Put away what Hear a QSO played, for a character picked since.
     #[props(default)]
     on_put_away: EventHandler<()>,
+    /// The first lesson, for whoever has not met the letters yet.
+    #[props(default)]
+    on_lesson: EventHandler<()>,
     /// The groups in a window of their own, over other programs: offered
     /// where there is one to open, the desktop.
     #[props(default)]
@@ -171,12 +184,7 @@ pub fn ListenView(
         .min(pool.len().saturating_sub(1));
     let current = pool.get(idx).copied();
     let pattern = current.and_then(morse_for).unwrap_or("");
-    let spoken: String = pattern
-        .chars()
-        .map(|c| if c == '.' { "di " } else { "dah " })
-        .collect::<String>()
-        .trim_end()
-        .to_string();
+    let spoken = spoken(pattern);
     let all_chars: String = pool.iter().collect();
     let pool_empty = all_chars.is_empty();
     let busy = playing || streaming || hearing;
@@ -402,6 +410,9 @@ pub fn ListenView(
                         }
                     }
                 }
+            }
+            if !busy {
+                LessonCard { on_lesson }
             }
         }
     }

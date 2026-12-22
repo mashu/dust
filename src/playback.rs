@@ -1,6 +1,6 @@
 //! Everything the app plays outside a training session: the band preview,
-//! the letter player, the group stream, the envelope samples, and Hear a
-//! QSO.
+//! the letter player, the group stream, the envelope samples, Hear a QSO,
+//! and the first lesson.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -10,12 +10,13 @@ use cw_core::{
     AgcDecay, CALLSIGN_TIER_MAX, CharSamplingState, GroupSource, HeardTurn, LISTEN_LETTER_GAP_MS,
     MonoMs, Sampler, SendStart, Sender, SplitMix64, StationVoice, StreamShow, TrainingSettings,
     Transmission, VOLUME_MAX, VOLUME_MIN, compute_after_group_gap_ms, compute_group_gap_for_wpm,
-    generate_callsign, generate_training_group, hear_qsos, plan_transmission, plan_turn,
-    resolve_station,
+    generate_callsign, generate_training_group, hear_qsos, lesson_settings, plan_transmission,
+    plan_turn, resolve_station,
 };
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
+use crate::page_hidden::out_of_sight;
 use crate::player::{AudioError, Lease, SendNews};
 use crate::state::{AppCtx, Dialogue, DialogueLine, HeardGroup, Preview, StreamNow};
 use crate::time::{local_hour, mono_ms, seed_rng};
@@ -71,6 +72,19 @@ fn start_preview<F>(ctx: AppCtx, kind: Preview, play: impl FnOnce(Lease, Trainin
 where
     F: Future<Output = Result<(), AudioError>> + 'static,
 {
+    let settings = ctx.settings.peek().clone().clamp();
+    start_preview_with(ctx, kind, settings, play);
+}
+
+/// The same, on `settings` in place of the learner's: a lesson's own.
+fn start_preview_with<F>(
+    ctx: AppCtx,
+    kind: Preview,
+    settings: TrainingSettings,
+    play: impl FnOnce(Lease, TrainingSettings) -> F,
+) where
+    F: Future<Output = Result<(), AudioError>> + 'static,
+{
     // A session in progress keeps the audio.
     if ctx.session_running() {
         return;
@@ -79,14 +93,12 @@ where
         mut preview,
         mut dialogue,
         toasts,
-        settings,
         ..
     } = ctx;
     // What Hear a QSO played stays up only until something else plays.
     if kind != Preview::Qsos {
         dialogue.set(None);
     }
-    let settings = settings.peek().clone().clamp();
     let lease = match ctx.app().player.claim(&settings) {
         Ok(lease) => lease,
         Err(err) => {
@@ -155,6 +167,25 @@ pub fn start_sample(ctx: AppCtx, text: String) {
     start_preview(ctx, Preview::Sample(text.clone()), |lease, settings| {
         play_sample(lease, settings, text)
     });
+}
+
+/// The first lesson: `text` once, `after_ms` from now, on the lesson's own
+/// sound and not the learner's settings. Out of sight there is nobody to
+/// hear it, and Hear again plays it once the page is back.
+pub fn start_lesson_send(ctx: AppCtx, text: String, after_ms: u32) {
+    if out_of_sight() {
+        return;
+    }
+    let settings = lesson_settings(&ctx.settings.peek()).clamp();
+    start_preview_with(
+        ctx,
+        Preview::Lesson,
+        settings,
+        |lease, settings| async move {
+            lease.sleep(after_ms).await?;
+            play_sample(lease, settings, text).await
+        },
+    );
 }
 
 /// The band-conditions preview, calling until it is stopped.

@@ -24,6 +24,7 @@ pub mod hear_qso;
 pub mod heatmap;
 pub mod help;
 pub mod home;
+pub mod lesson;
 pub mod letters;
 pub mod listen;
 pub mod notice;

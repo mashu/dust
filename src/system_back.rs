@@ -110,7 +110,7 @@ fn answer_back(ctx: AppCtx) {
                 finish_run(ctx);
             }
         }
-        Screen::Settings | Screen::Stats | Screen::Listen | Screen::Results => {
+        Screen::Settings | Screen::Stats | Screen::Listen | Screen::Lesson | Screen::Results => {
             ctx.go_to(Screen::Home);
         }
     }

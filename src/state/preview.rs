@@ -88,6 +88,8 @@ pub enum Preview {
     /// A few QSOs of the chosen contest, worked by an operator who copies
     /// every character, for a learner to hear before working one.
     Qsos,
+    /// The first lesson sending what it asks about.
+    Lesson,
 }
 
 impl Preview {
@@ -105,6 +107,10 @@ impl Preview {
 
     pub fn is_qsos(&self) -> bool {
         matches!(self, Self::Qsos)
+    }
+
+    pub fn is_lesson(&self) -> bool {
+        matches!(self, Self::Lesson)
     }
 
     /// The sample now sounding, for the chip that is waiting to light up.

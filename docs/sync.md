@@ -151,9 +151,10 @@ everything else a device uses (`src/sync/settings.rs`, `Using`):
   by its run's key (`level:<key>`): a run moved by a session on one device
   goes on from there on the next, and one a level reset clears is cleared
   everywhere;
-- the theme (`mark:theme`), and whether the guided setup (`mark:tour`) and
-  the word on the paddle keys (`mark:paddleKeys`) have been shown. A mark is
-  only ever set.
+- the theme (`mark:theme`), and whether the learner has chosen where to
+  start, the first lesson or the guided setup (`mark:tour`), and the word on
+  the paddle keys (`mark:paddleKeys`) has been shown. A mark is only ever
+  set.
 
 Each device writes only its own file of them, every key with when it was
 last changed. A device merging takes the newest of each key from every file
