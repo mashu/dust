@@ -20,6 +20,7 @@ mod heatmap;
 mod keyer;
 #[cfg(test)]
 mod learner_sim;
+mod lesson;
 mod level;
 mod machine;
 mod mono;
@@ -88,6 +89,9 @@ pub use heatmap::{
 };
 pub use keyer::{
     KeyedLetter, Keyer, KeyerMode, KeyerOutput, Paddle, ToneEdge, paddle_from_bracket,
+};
+pub use lesson::{
+    LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonTask, lesson_letters, lesson_settings,
 };
 pub use machine::{
     AUTO_CONFIRM_DELAY_MS, AnswerClose, GroupSource, SessionEffect, SessionEvent, SessionMachine,

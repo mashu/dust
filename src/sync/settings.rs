@@ -2,8 +2,8 @@
 //! device synced is set up as every other ([`Using`]): the settings, every
 //! one of them, how loud and how the paddles key among them; the counts
 //! auto level keeps towards the next level, run by run; the theme; and
-//! whether the guided setup and the word on the paddle keys have been
-//! shown.
+//! whether the learner has chosen where to start, and the word on the
+//! paddle keys has been shown.
 //!
 //! Each device keeps a file of its own in the drive, holding all of it,
 //! each key with when it was last changed, and takes the newest of each
@@ -36,7 +36,8 @@ const SETTINGS_LAYOUT: u32 = 1;
 pub const LEVEL: &str = "level:";
 /// The theme chosen.
 pub const THEME: &str = "mark:theme";
-/// The guided setup has been opened.
+/// The learner has chosen where to start: the first lesson, or the guided
+/// setup.
 pub const TOUR: &str = "mark:tour";
 /// The word on the paddle keys has been shown.
 pub const PADDLE_KEYS: &str = "mark:paddleKeys";

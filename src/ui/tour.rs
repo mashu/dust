@@ -691,7 +691,7 @@ fn way_to(screen: Screen, from: Screen) -> Option<String> {
         Screen::Stats => Some(control_id("nav", "stats")),
         Screen::Training if from == Screen::Home => Some(control_id("btn", "start training")),
         Screen::Training => way_to(Screen::Home, from),
-        Screen::Results | Screen::Listen => None,
+        Screen::Results | Screen::Listen | Screen::Lesson => None,
     }
 }
 
@@ -761,16 +761,17 @@ fn pointer_css(ids: &[String]) -> String {
 }
 
 /// Open the guide at its start, on the practice screen where a first session
-/// starts, or in Contest mode a run, and remember that it has been opened:
-/// it opens by itself only on a first launch.
-fn open(ctx: AppCtx) {
+/// starts, or in Contest mode a run: from its button in the header, or on a
+/// first launch by a learner who knows some Morse already. A first launch is
+/// over once it has been opened, and nobody is asked where to start again.
+pub fn open(ctx: AppCtx) {
     if ctx.session_running() {
         return;
     }
     if *ctx.screen.peek() != Screen::Home {
         ctx.go_to(Screen::Home);
     }
-    ctx.app().store.mark_tutorial_done();
+    ctx.chose_a_start();
     let mut tour = ctx.tour;
     tour.set(Some(Tour {
         contest: in_contest(&ctx.settings.peek()),
@@ -791,13 +792,6 @@ fn toggle(ctx: AppCtx) {
     } else {
         open(ctx);
     }
-}
-
-/// Whether this launch is the app's first: the guide has never been opened,
-/// and nothing has been practised. An install from before the guide, with a
-/// history, is not new to the app, and is not shown it unasked.
-fn first_launch(ctx: AppCtx) -> bool {
-    !ctx.app().store.tutorial_done() && ctx.sessions.peek().is_empty()
 }
 
 /// Move on from step `at`. A step that takes the learner somewhere, left
@@ -873,14 +867,6 @@ pub fn TourDock() -> Element {
     let group = use_memo(move || runtime.read().as_ref().map(GroupSession::current_group));
     let answered = use_memo(move || runtime.read().as_ref().is_some_and(any_answered));
     let paused = use_memo(move || run_paused(ctx.contest.read().as_ref()));
-
-    // A first launch opens the guide by itself. After that it waits for the
-    // button in the header.
-    use_effect(move || {
-        if first_launch(ctx) {
-            open(ctx);
-        }
-    });
 
     // The guide follows the mode: picking Contest while it is open, or
     // another mode from Contest, starts that mode's guide from its start.
@@ -1349,17 +1335,28 @@ mod tests {
         assert!(on_step(ui, first_on_settings()), "{}", ui.html());
     }
 
-    /// The first launch opens the guide by itself, and only the first: the
-    /// next launch waits for the button, which still opens it.
+    /// The first launch opens the guide for a learner who says they know
+    /// some Morse already, or who presses its button there instead, and only
+    /// the first: the next launch waits for the button, which still opens it.
     #[test]
-    fn a_first_launch_opens_the_guide_by_itself_and_no_later_one_does() {
+    fn a_first_launch_opens_the_guide_when_told_and_no_later_one_does() {
         run(|| async {
             let store = std::rc::Rc::new(MemoryStore::default());
+            for way_in in ["btn-know-some-already", "btn-guided-setup"] {
+                let store = std::rc::Rc::new(MemoryStore::default());
+                let (mut ui, _recorder) = Ui::launch(store.clone());
+                assert!(!ui.shows("tour-next"), "it opened before it was asked for");
+                ui.click(way_in);
+                assert!(on_step(&ui, 0), "{way_in}: {}", ui.html());
+                assert!(ui.has("#btn-start-training {"), "{}", ui.html());
+                assert!(ui.shows("btn-start-training"), "it points at nothing");
+                assert!(store.tutorial_done(), "{way_in} was not remembered");
+            }
             let (mut ui, _recorder) = Ui::launch(store.clone());
+            ui.click("btn-know-some-already");
             assert_eq!(ui.screen(), "home");
-            assert!(on_step(&ui, 0), "{}", ui.html());
-            assert!(store.tutorial_done(), "the first launch was not remembered");
             ui.click("tour-close");
+            assert!(ui.shows("btn-start-training"), "{}", ui.html());
             drop(ui);
 
             let (mut ui, _recorder) = Ui::launch(store);

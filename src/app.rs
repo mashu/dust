@@ -345,7 +345,7 @@ fn Shell() -> Element {
                     nav { class: "bottom-nav",
                         button {
                             id: control_id("nav", "practice"),
-                            class: if matches!(screen_now, Screen::Home | Screen::Listen | Screen::Results) { "nav-item active" } else { "nav-item" },
+                            class: if matches!(screen_now, Screen::Home | Screen::Listen | Screen::Lesson | Screen::Results) { "nav-item active" } else { "nav-item" },
                             onclick: move |_| ctx.go_to(Screen::Home),
                             Icon { name: IconName::Signal }
                             span { "Practice" }

@@ -2972,6 +2972,109 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
 @keyframes sync-breathe { from { opacity: 0.3; } to { opacity: 1; } }
 
 /* ==========================================================================
+   First launch, and the first lesson
+   ========================================================================== */
+
+/* One question, and the two ways to start: each a card pressed whole. */
+.welcome-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  text-align: left;
+  color: var(--ink);
+  transition: border-color 0.14s var(--ease);
+}
+.welcome-choice:hover { border-color: var(--copper); }
+.welcome-choice.first { border-color: var(--copper); box-shadow: 0 0 0 2px var(--copper-soft); }
+.welcome-says { flex: 1; min-width: 0; display: grid; gap: 0.2rem; }
+.welcome-title { font-size: 1.1rem; font-weight: 700; letter-spacing: -0.01em; }
+.welcome-note { color: var(--ink-dim); font-size: 0.9rem; line-height: 1.45; }
+
+/* The way in from another screen is all head, with nothing under it. */
+.lesson-way-in .card-head { margin-bottom: 0; }
+
+/* The lesson takes the keys typed at it, but is nothing to press itself, so
+   it wears no ring. */
+.lesson:focus { outline: none; }
+/* As tall for one letter as for a group, right or wrong, so the letters to
+   press stay where they are from one task to the next. */
+.lesson-stage {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 14.6rem;
+  padding: 1rem;
+}
+.lesson-unknown { color: var(--ink-dim); }
+.lesson-sounds { margin: 0; letter-spacing: 0.16em; color: var(--copper-deep); font-size: 0.95rem; }
+.lesson-says {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0.7rem 0 0;
+  min-height: 2.8em;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.lesson-says.good { color: var(--good); }
+.lesson-says.bad { color: var(--bad); }
+.lesson-slots { display: flex; justify-content: center; gap: 0.5rem; }
+.lesson-slot {
+  width: 3.4rem;
+  height: 3.9rem;
+  line-height: 3.8rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-inset);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 2rem;
+  font-weight: 700;
+}
+.lesson-slot.good { border-color: var(--good); background: var(--good-soft); color: var(--good); }
+.lesson-slot.bad { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+/* What was sent, over an answer that missed, each letter over its own. */
+.lesson-sent { height: 1.7rem; margin-bottom: 0.3rem; }
+.lesson-sent .lesson-slot {
+  height: 1.7rem;
+  line-height: 1.6rem;
+  border-color: transparent;
+  background: none;
+  font-size: 1.15rem;
+  color: var(--ink-soft);
+}
+.lesson-keys {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.lesson-key {
+  min-height: 4.2rem;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1.8rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.lesson-key:active { background: var(--copper-soft); border-color: var(--copper); }
+.lesson-key:disabled { opacity: 0.45; box-shadow: none; }
+.lesson-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.lesson-actions .btn { min-height: 48px; -webkit-tap-highlight-color: transparent; }
+/* Three ways on: in a row where they fit, and the last under the first two
+   on a phone. */
+.lesson-actions.three { display: flex; flex-wrap: wrap; }
+.lesson-actions.three .btn { flex: 1 1 9rem; }
+
+/* ==========================================================================
    Guided setup
    ========================================================================== */
 
@@ -3162,6 +3265,12 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
   .train .group.done .comparison .chars { display: contents; }
   .train .group.done .comparison .ch { width: auto; grid-row: 2; }
   .train .group.done .comparison .ch.sent-row { grid-row: 1; }
+  /* A lesson fits it above the nav, down to Hear again and Next. */
+  .lesson { gap: 0.6rem; }
+  .lesson-stage { min-height: 11.6rem; padding: 0.6rem 1rem; }
+  .lesson-stage .listen-glyph { font-size: 3.4rem; }
+  .lesson-stage .listen-morse { margin: 0.6rem 0 0.5rem; }
+  .lesson-key { min-height: 3.4rem; }
   .run-counts { margin-top: 0.5rem; }
   .run-entry { gap: 0.4rem; }
   .run-fields .field { gap: 0.25rem; }

@@ -664,8 +664,14 @@ fn the_app_shell_renders_the_practice_screen() {
     assert!(html.contains("brand-mark"));
     assert!(html.contains("bottom-dock"));
     assert!(html.contains("bottom-nav"));
-    // Home is the landing screen.
-    assert!(html.contains("Start training"));
+    // Home is the landing screen: a first launch, as this is, is asked
+    // there where to start, and every later one finds the practice screen.
+    assert!(html.contains("new to Morse"), "{html}");
+    crate::testing::run(|| async {
+        let (ui, _recorder) = crate::testing::Ui::app();
+        assert!(ui.has("Start training"), "{}", ui.html());
+        assert!(ui.has("id=\"screen-home\""), "{}", ui.html());
+    });
     // Head tags live in their own component so they mount once.
     assert!(html.contains("class=\"screen\""));
     assert!(html.contains("id=\"screen-home\""));

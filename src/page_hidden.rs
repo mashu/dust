@@ -15,8 +15,8 @@
 
 use dioxus::prelude::*;
 
-/// Where the run screen, and the Settings and Listen screens, which play
-/// the previews, keep their listeners on the page; the app itself, which
+/// Where the run screen, and the Settings, Listen and lesson screens, which
+/// play the previews, keep their listeners on the page; the app itself, which
 /// stores the settings; and the paddles, which open when the page goes, as
 /// their key releases go with it.
 pub const RUN_HIDDEN: &str = "__dustRunHidden";
@@ -24,6 +24,7 @@ pub const SESSION_HIDDEN: &str = "__dustSessionHidden";
 pub const PADDLES_HIDDEN: &str = "__dustPaddlesHidden";
 pub const SETTINGS_HIDDEN: &str = "__dustSettingsHidden";
 pub const LISTEN_HIDDEN: &str = "__dustListenHidden";
+pub const LESSON_HIDDEN: &str = "__dustLessonHidden";
 pub const APP_HIDDEN: &str = "__dustAppHidden";
 /// Where the app keeps its listener for the page coming back into sight.
 pub const APP_SHOWN: &str = "__dustAppShown";
@@ -237,6 +238,7 @@ mod tests {
             SESSION_HIDDEN,
             SETTINGS_HIDDEN,
             LISTEN_HIDDEN,
+            LESSON_HIDDEN,
             APP_HIDDEN,
             APP_SHOWN,
         ];

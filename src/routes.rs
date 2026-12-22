@@ -10,7 +10,10 @@ use std::rc::Rc;
 use cw_core::{CharSetMode, SessionEvent, TrainingSettings, compute_char_pool};
 use dioxus::prelude::*;
 
-use crate::page_hidden::{LISTEN_HIDDEN, SESSION_HIDDEN, SETTINGS_HIDDEN, use_page_hidden};
+use crate::lesson_runtime;
+use crate::page_hidden::{
+    LESSON_HIDDEN, LISTEN_HIDDEN, SESSION_HIDDEN, SETTINGS_HIDDEN, use_page_hidden,
+};
 use crate::persist::auto_progress;
 use crate::persist::record::RecordId;
 use crate::playback;
@@ -23,12 +26,14 @@ use crate::ui::contest::ContestRunView;
 use crate::ui::contest_results::NothingKept;
 use crate::ui::figures::use_history;
 use crate::ui::home::{Home, Practice};
+use crate::ui::lesson::{LessonView, Welcome};
 use crate::ui::listen::ListenView;
 use crate::ui::results::ResultsView;
 use crate::ui::settings::SettingsView;
 use crate::ui::stats::StatsView;
 use crate::ui::sync::SyncView;
 use crate::ui::today::use_today;
+use crate::ui::tour;
 use crate::ui::training::{TrainingProgress, TrainingView, focused_box_open};
 
 /// How long the settings have to stay still, while the band is being
@@ -55,6 +60,7 @@ pub fn Route(screen: Screen) -> Element {
         Screen::Settings => rsx! { SettingsRoute {} },
         Screen::Stats => rsx! { StatsRoute {} },
         Screen::Listen => rsx! { ListenRoute {} },
+        Screen::Lesson => rsx! { LessonRoute {} },
         Screen::Training => rsx! { TrainingRoute {} },
         Screen::Results => rsx! { ResultsRoute {} },
     }
@@ -65,6 +71,9 @@ fn HomeRoute() -> Element {
     let ctx = use_context::<AppCtx>();
     let on_start = use_callback(move |()| start_session(ctx));
     let on_listen = use_callback(move |()| ctx.go_to(Screen::Listen));
+    let on_lesson = use_callback(move |()| lesson_runtime::open(ctx));
+    let on_tour = use_callback(move |()| tour::open(ctx));
+    let first_launch = use_memo(move || ctx.first_launch());
     // The same setting the Your station card writes, kept the same way.
     let on_call = use_callback(move |typed: String| {
         let mut settings = ctx.settings;
@@ -98,6 +107,9 @@ fn HomeRoute() -> Element {
     let history = use_history(ctx);
     let today = use_today(HOME_SHOWN);
     let practice = use_memo(move || Practice::of(&history(), &today.read()));
+    if first_launch() {
+        return rsx! { Welcome { on_new: on_lesson, on_known: on_tour } };
+    }
     let settings = ctx.settings.read();
     rsx! {
         Home {
@@ -107,6 +119,7 @@ fn HomeRoute() -> Element {
             auto_progress: progress(),
             on_start,
             on_listen,
+            on_lesson,
             on_call,
             on_name,
             on_state,
@@ -360,6 +373,7 @@ fn ListenRoute() -> Element {
     let on_put_away = use_callback(move |()| dialogue.set(None));
     let on_stop = use_callback(move |()| ctx.stop_audio());
     let on_back = use_callback(move |()| ctx.go_to(Screen::Home));
+    let on_lesson = use_callback(move |()| lesson_runtime::open(ctx));
     use_preview_stop_when_hidden(ctx, LISTEN_HIDDEN);
     use_warm_sampler(ctx);
     let preview = ctx.preview.read();
@@ -400,8 +414,39 @@ fn ListenRoute() -> Element {
             on_stream,
             on_hear,
             on_put_away,
+            on_lesson,
             on_stop,
             on_back,
+        }
+    }
+}
+
+#[component]
+fn LessonRoute() -> Element {
+    let ctx = use_context::<AppCtx>();
+    let on_letter = use_callback(move |letter| lesson_runtime::type_letter(ctx, letter));
+    let on_delete = use_callback(move |()| lesson_runtime::delete(ctx));
+    let on_hear = use_callback(move |()| lesson_runtime::hear(ctx));
+    let on_next = use_callback(move |()| lesson_runtime::next(ctx));
+    let on_again = use_callback(move |()| lesson_runtime::again(ctx));
+    let on_add = use_callback(move |()| lesson_runtime::add_letter(ctx));
+    let on_leave = use_callback(move |()| ctx.go_to(Screen::Home));
+    use_preview_stop_when_hidden(ctx, LESSON_HIDDEN);
+    let Some(lesson) = ctx.lesson.read().clone() else {
+        return rsx! {};
+    };
+    rsx! {
+        LessonView {
+            lesson,
+            sounding: ctx.preview.read().is_lesson(),
+            adds: lesson_runtime::letter_to_add(ctx),
+            on_letter,
+            on_delete,
+            on_hear,
+            on_next,
+            on_again,
+            on_add,
+            on_leave,
         }
     }
 }
@@ -645,13 +690,16 @@ mod tests {
     #[test]
     fn the_practice_screen_is_reachable_without_any_state() {
         run(|| async {
-            let ui = Ui::new(
+            let mut ui = Ui::new(
                 EmptyRoute,
                 EmptyRouteProps {
                     screen: Screen::Home,
                 },
             );
-            assert!(ui.has("Start training"));
+            // With nothing stored it is a first launch, which asks first.
+            assert!(!ui.has("Start training"), "{}", ui.html());
+            ui.click("btn-know-some-already");
+            assert!(ui.has("Start training"), "{}", ui.html());
         });
     }
 

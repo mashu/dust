@@ -22,7 +22,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use cw_core::{
-    ContestView, GroupSession, Sampler, SamplerPrior, SessionResult, SettingsSection,
+    ContestView, GroupSession, Lesson, Sampler, SamplerPrior, SessionResult, SettingsSection,
     TrainingSettings,
 };
 use dioxus::core::spawn_forever;
@@ -78,6 +78,7 @@ pub enum Screen {
     Results,
     Stats,
     Listen,
+    Lesson,
 }
 
 impl Screen {
@@ -91,6 +92,7 @@ impl Screen {
             Self::Results => "results",
             Self::Stats => "stats",
             Self::Listen => "listen",
+            Self::Lesson => "lesson",
         }
     }
 }
@@ -210,6 +212,12 @@ pub struct AppCtx {
     pub entry: ContestEntry,
     /// The guided setup, while it is open.
     pub tour: Signal<Option<Tour>>,
+    /// The first lesson, while its screen is up.
+    pub lesson: Signal<Option<Lesson>>,
+    /// The learner has said, since the app opened, whether they are new to
+    /// Morse, or another device has said it for them: Home asks no more
+    /// ([`Self::first_launch`]).
+    pub welcomed: Signal<bool>,
     /// When the last backup was saved, if ever.
     pub last_backup: Signal<Option<u64>>,
     /// What became of the sessions and runs before, where it was not by
@@ -353,6 +361,8 @@ impl AppCtx {
                 answer: AnswerOutbox::new(),
                 entry: ContestEntry::new(),
                 tour: Signal::new(None),
+                lesson: Signal::new(None),
+                welcomed: Signal::new(false),
                 last_backup: Signal::new(last_backup),
                 notices: Signal::new(notices),
                 trash: Signal::new(Vec::new()),
@@ -2694,6 +2704,22 @@ impl AppCtx {
         settings.write().curriculum.word_list = words;
     }
 
+    /// Whether this launch is the app's first, as far as anyone has said:
+    /// nothing has been practised, and the learner has not chosen where to
+    /// start. An install from before there was a choice, with a history, is
+    /// not new to the app, and is not asked. Subscribes whoever asks to the
+    /// history and to the choice, as either ends it.
+    pub fn first_launch(self) -> bool {
+        !(self.welcomed)() && self.sessions.read().is_empty() && !self.app().store.tutorial_done()
+    }
+
+    /// The learner has chosen where to start, here or on another device:
+    /// they are not asked again, now or at another launch.
+    pub fn chose_a_start(mut self) {
+        self.app().store.mark_tutorial_done();
+        self.welcomed.set(true);
+    }
+
     /// Leave for another screen. A session in progress holds you; otherwise
     /// whatever was sounding stops before the screen changes, wherever you
     /// are going.
@@ -2706,6 +2732,7 @@ impl AppCtx {
         self.stream_heard.set(Vec::new());
         self.stream_now.set(None);
         self.dialogue.set(None);
+        self.lesson.set(None);
         self.screen.set(to);
     }
 }
@@ -6638,6 +6665,7 @@ mod tests {
             Screen::Results,
             Screen::Stats,
             Screen::Listen,
+            Screen::Lesson,
         ]
         .into_iter()
         .map(Screen::key)

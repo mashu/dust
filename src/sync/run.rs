@@ -129,6 +129,9 @@ pub struct Synced {
     /// The theme the drive's and this device's come to, where it differs
     /// from this device's: stored already, for the app to show.
     pub theme: Option<String>,
+    /// Another device has been past its first launch, and so this one is:
+    /// stored already, for the app to stop asking where to start.
+    pub tour_done: bool,
     /// The records taken from the drive, put back among them.
     pub took: usize,
     /// The records deleted here as the drive deleted them.
@@ -1013,6 +1016,7 @@ async fn sync_settings(
     state.stamps = stamps_of(&merged);
     synced.settings = took.settings;
     synced.theme = took.theme;
+    synced.tour_done = took.tour_done;
 
     if held.as_ref() != Some(&merged) || own.len() > 1 {
         let file = SettingsFile::new(&state.device, now, merged);
