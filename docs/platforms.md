@@ -476,12 +476,17 @@ sideloaded apps at a time — the tools re-sign in place before it expires. A pa
 membership removes both limits and is the only route to TestFlight or the App
 Store.
 
-CI lints the simulator target with Clippy on every PR, which needs no Apple
-account and covers the audio-session code and cpal's CoreAudio backend. The
-Android target is linted the same way, the `mobile` build with oboe's C++,
-and the desktop build on Windows and macOS as well as Linux, where it is
+CI lints the Android target with Clippy on every PR, the `mobile` build with
+oboe's C++, and the desktop build on Windows as well as Linux, where it is
 also tested. The web app is built and its site checked as Pages would serve
 it.
+
+What only a Mac compiles is linted by hand: **Actions → macOS checks → Run
+workflow**, on any branch, and on `main` before a release is tagged. It
+covers the desktop build on macOS, and the iOS simulator target, which needs
+no Apple account and takes in the audio-session code and cpal's CoreAudio
+backend. It is no part of CI, as Pages and releases wait for CI to pass, and
+GitHub does not always have a macOS runner to give.
 
 What carries the keys on macOS, Windows and the phones is tested on Linux:
 the page scripts that hear the paddles and a run's keys are run in Node, on

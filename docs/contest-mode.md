@@ -4444,8 +4444,9 @@ of them; and a letter still open when Space comes lands first, in Call.
 
 **CI** runs on every merge: `cargo fmt`; clippy with `-D warnings` for
 desktop (`--all-targets`), wasm32 web, and mobile-silent (`--all-targets`);
-`cargo check` for `aarch64-linux-android` and `aarch64-apple-ios-sim`;
-tests for cw-core, desktop and mobile-silent (`.github/workflows/ci.yml`).
+`cargo check` for `aarch64-linux-android`; tests for cw-core, desktop and
+mobile-silent (`.github/workflows/ci.yml`). `aarch64-apple-ios-sim` is
+checked by hand (`.github/workflows/macos.yml`).
 
 **Staging.** `dust` is a binary crate, so a `pub` item reached only from
 tests is dead code and fails clippy. So:
