@@ -237,7 +237,7 @@ fn steps_of(turn: &Turn, plan: &PlannedTransmission, show: StreamShow) -> Vec<St
         };
         match show {
             StreamShow::AfterGroup => {}
-            StreamShow::AsItPlays => step(first.start_sec, whole, true),
+            StreamShow::FromTheStart => step(first.start_sec, whole, true),
             StreamShow::ByLetter => {
                 for (span, next) in sound.chars.iter().zip(&sound.chars[1..]) {
                     let shown = segment.text[..next.at].trim_end().len();
@@ -538,7 +538,40 @@ mod tests {
         });
     }
 
-    /// Next leaves the conversation on for another, of another kind in a
+    /// Nobody has to ask for the next one: a mix goes on from ragchew to
+    /// contest to the next with no press after Play.
+    #[test]
+    fn they_go_on_by_themselves_until_stopped() {
+        run(|| async {
+            let (mut ui, recorder) = listening(plays(QsoChoice::Mix));
+            ui.click("btn-play-qsos");
+            let mut kinds: Vec<(u32, QsoKind)> = Vec::new();
+            while kinds.len() < 5 {
+                let newest = ui.with_app(|ctx| {
+                    let heard = ctx.overheard.peek();
+                    let line = heard.as_ref().and_then(|heard| heard.lines.last());
+                    line.map(|line| (line.conversation, line.kind))
+                });
+                if let Some(newest) = newest
+                    && kinds.last() != Some(&newest)
+                {
+                    kinds.push(newest);
+                }
+                let sent = recorder.starts().len();
+                let next = ui.run_until(120_000, |_| recorder.starts().len() > sent);
+                assert!(next.await, "it went quiet after {kinds:?}");
+            }
+            let numbers: Vec<u32> = kinds.iter().map(|(number, _)| *number).collect();
+            assert_eq!(numbers, [1, 2, 3, 4, 5], "one after another");
+            assert!(
+                kinds.windows(2).all(|two| two[0].1 != two[1].1),
+                "{kinds:?}"
+            );
+            ui.click("btn-stop");
+        });
+    }
+
+    /// Skip leaves the conversation on for another, of another kind in a
     /// mix; so does a choice the one on is not of, which is kept; and one
     /// it is of leaves it playing.
     #[test]
@@ -552,7 +585,7 @@ mod tests {
             for _ in 0..6 {
                 let before = on(&mut ui);
                 assert!(before.is_some());
-                ui.click("btn-next-qso");
+                ui.click("btn-skip-qso");
                 ui.advance(50).await;
                 assert_ne!(on(&mut ui), before, "never the same twice");
             }
@@ -650,7 +683,7 @@ mod tests {
             let plan = plan_turn(turn, &settings);
             for show in [
                 StreamShow::AfterGroup,
-                StreamShow::AsItPlays,
+                StreamShow::FromTheStart,
                 StreamShow::ByLetter,
             ] {
                 let steps = steps_of(turn, &plan, show);
@@ -664,7 +697,7 @@ mod tests {
                     let letters = segment.text.chars().filter(|ch| morse_for(*ch).is_some());
                     let expected = match show {
                         StreamShow::AfterGroup => 1,
-                        StreamShow::AsItPlays => 2,
+                        StreamShow::FromTheStart => 2,
                         StreamShow::ByLetter => letters.count(),
                     };
                     assert_eq!(its.len(), expected, "{show:?}: {}", segment.text);

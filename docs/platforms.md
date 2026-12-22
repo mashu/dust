@@ -585,8 +585,9 @@ window closes it too.
 On the Listen screen itself, **Show a stream's groups** chooses when a
 group's characters appear, kept with the settings (`playback.streamShow`):
 **After each group**, once it has been sent, to copy by ear and then check;
-**As it plays**, from the moment it starts, to read along; or **Letter by
-letter**, each just after it has sounded, as a flashcard turns. The group
+**Letter by letter**, each as it plays, just after it has sounded, as a
+flashcard turns; or **At the start**, the whole group from the moment it
+starts, to read along (saved as `asItPlays`, the name it had). The group
 the stream is on stands large, a dot in the place of each character not
 shown yet. Each character is at its brightest only while it is the one
 heard, and fades slowly, over some three seconds, from the moment it no

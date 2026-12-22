@@ -19,14 +19,14 @@ const STREAM_SHOWS: [(StreamShow, &str, &str); 3] = [
         "Each group shows once it has been sent: copy it by ear, then check.",
     ),
     (
-        StreamShow::AsItPlays,
-        "As it plays",
-        "Each group shows from the moment it starts: read along as it sounds.",
-    ),
-    (
         StreamShow::ByLetter,
         "Letter by letter",
-        "Each character shows just after it has sounded, as a flashcard turns.",
+        "Each character shows as it plays, just after it has sounded, as a flashcard turns.",
+    ),
+    (
+        StreamShow::FromTheStart,
+        "At the start",
+        "The whole group shows as it starts: read along as it sounds.",
     ),
 ];
 
@@ -76,11 +76,15 @@ impl CharState {
 /// started again.
 #[component]
 fn StreamGlyph(now: StreamNow, by_letter: bool) -> Element {
+    // Names of this screen's own: a session's results have a `sent`, a white
+    // box in a face of its own, which a group sent was put in here too.
     let class = if now.sounding {
-        "listen-glyph listen-now sounding"
+        "listen-glyph listen-now listen-sounding"
     } else {
-        "listen-glyph listen-now sent"
+        "listen-glyph listen-now listen-sent"
     };
+    // How many characters it has, for its size: a long one fits a phone.
+    let fits = format!("--chars: {}", now.text.chars().count());
     let said = if now.shown == 0 {
         "A group, not shown yet".to_string()
     } else {
@@ -93,7 +97,7 @@ fn StreamGlyph(now: StreamNow, by_letter: bool) -> Element {
         .map(|(at, ch)| (at, ch, CharState::of(&now, at, by_letter)))
         .collect();
     rsx! {
-        p { id: "listen-now", class, aria_label: said,
+        p { id: "listen-now", class, style: fits, aria_label: said,
             for (at, ch, state) in chars {
                 span { key: "{at}", class: state.class(), "aria-hidden": "true",
                     if state == CharState::Unheard { "·" } else { "{ch}" }

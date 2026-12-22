@@ -2325,6 +2325,32 @@ fn listening_to(now: Option<crate::state::StreamNow>, heard: &[&str]) -> String 
     )
 }
 
+/// The group a stream is on looks the same while it sounds and once it has
+/// been sent, but for its fading: every class it has is the Listen screen's
+/// own, so no other screen's style reaches it. Sent, it was in a white box
+/// in another face, the one a session's results put what was `sent` in.
+#[test]
+fn a_group_heard_keeps_its_look_once_it_is_sent() {
+    for sounding in [true, false] {
+        let now = crate::state::StreamNow {
+            text: "F=JJ".into(),
+            shown: 4,
+            sounding,
+        };
+        let html = listening_to(Some(now), &["F=JJ"]);
+        let (_, group) = html.split_once("id=\"listen-now\"").expect("the group");
+        let (_, class) = group.split_once("class=\"").expect("its classes");
+        let class = class.split('"').next().unwrap_or_default();
+        assert!(class.contains("listen-glyph"), "{class}");
+        assert!(
+            class.split(' ').all(|name| name.starts_with("listen-")),
+            "another screen's style may reach it: {class}"
+        );
+        // A long one is made to fit, by how many characters it has.
+        assert!(group.contains("--chars: 4"), "{group}");
+    }
+}
+
 /// The group a stream is on stands large and says it is playing now, a dot
 /// in the place of each character not shown yet; sent, it dims, says so,
 /// and is not listed again among the earlier groups underneath, which are
@@ -2339,7 +2365,10 @@ fn listen_tells_the_group_playing_now_from_those_heard_before() {
         })
     };
     let sounding = listening_to(now(1, true), &["UR", "ES"]);
-    assert!(sounding.contains("listen-now sounding"), "{sounding}");
+    assert!(
+        sounding.contains("listen-now listen-sounding"),
+        "{sounding}"
+    );
     assert!(sounding.contains("Playing now."));
     assert_eq!(sounding.matches("listen-now-char unheard").count(), 2);
     assert!(
@@ -2362,7 +2391,7 @@ fn listen_tells_the_group_playing_now_from_those_heard_before() {
     );
 
     let sent = listening_to(now(3, false), &["UR", "ES", "KMR"]);
-    assert!(sent.contains("listen-now sent"), "{sent}");
+    assert!(sent.contains("listen-now listen-sent"), "{sent}");
     assert!(sent.contains("Just played."));
     assert_eq!(sent.matches("listen-now-char unheard").count(), 0);
     // Sent, every character of it is past, and fades from there.
@@ -6588,7 +6617,7 @@ fn listens_qsos_show_what_to_hear_and_what_was_heard() {
         "nobody named before their call is heard"
     );
     assert_eq!(on.matches(" sounding").count(), 1);
-    assert!(!on.contains("btn-play-qsos"), "Stop and Next in its place");
+    assert!(!on.contains("btn-play-qsos"), "Stop and Skip in its place");
     // The only conversation is named once: over its lines as it plays, and
     // among them once it has stopped.
     let only = Overheard {

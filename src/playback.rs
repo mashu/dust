@@ -53,8 +53,8 @@ pub(crate) fn band_preview_gap_ms(settings: &TrainingSettings) -> u32 {
 pub const BAND_PREVIEW_STRENGTHS: [f64; 3] = [VOLUME_MAX, 0.316_227_766_016_838, VOLUME_MIN];
 
 /// Whether the page is not there to draw on while the stream of groups, or
-/// QSOs overheard, play out of sight: a phone's app, whose screen is locked or dark, or
-/// which another app is in front of. The stream plays on there all the
+/// QSOs overheard, play out of sight: a phone's app, whose screen is locked
+/// or dark, or which another app is in front of. The stream plays on there all the
 /// same, as on the desktop and in a browser, where it is there to be
 /// copied while you work in another program or tab: on a phone it is
 /// listened to with the phone put away, on a drive say, and the system is
@@ -617,7 +617,7 @@ async fn loop_stream(
         if !unseen() {
             now.set(Some(StreamNow {
                 text: group.clone(),
-                shown: if show == StreamShow::AsItPlays {
+                shown: if show == StreamShow::FromTheStart {
                     length
                 } else {
                     0
@@ -1340,7 +1340,7 @@ mod tests {
             let length = after[0].text.chars().count();
             assert_eq!(first_group(&after), [(0, true), (length, false)]);
 
-            let with_it = shown_by(StreamShow::AsItPlays).await;
+            let with_it = shown_by(StreamShow::FromTheStart).await;
             let length = with_it[0].text.chars().count();
             assert_eq!(first_group(&with_it), [(length, true), (length, false)]);
 

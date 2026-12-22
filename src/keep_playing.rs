@@ -139,7 +139,7 @@ pub(crate) mod tests {
                 "it plays on out of sight"
             );
             ui.with_app(|_| crate::page_hidden::show_page());
-            ui.click("btn-next-qso");
+            ui.click("btn-skip-qso");
             ui.advance(2_000).await;
             assert_eq!(asked(), [true], "kept all the while");
             ui.click("btn-stop");

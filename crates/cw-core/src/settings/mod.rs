@@ -370,8 +370,11 @@ pub enum StreamShow {
     /// Once the group has been sent: copied by ear, then checked.
     #[default]
     AfterGroup,
-    /// From the moment it starts: read along as it sounds.
-    AsItPlays,
+    /// The whole of it from the moment it starts: read along as it sounds.
+    /// Saved under the name it had while the screen called it that, which
+    /// read as though it were letter by letter.
+    #[serde(rename = "asItPlays")]
+    FromTheStart,
     /// Each character just after it has sounded, as a flashcard turns.
     ByLetter,
 }

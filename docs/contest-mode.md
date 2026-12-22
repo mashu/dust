@@ -208,9 +208,10 @@ groups" or "QSOs". Neither end of them is you. It plays one conversation
 after another until Stop: a ragchew, a few QSOs of one contest station's,
 or a mix of the two (`QsoChoice`, `RagchewLength`,
 `crates/cw-core/src/settings/listen.rs`), kept with the settings and
-chosen on the screen, so Settings has no card for them. Next QSO leaves
-the one on for another; so does a choice the one on is not of. The
-conversations come from `overhear` (`crates/cw-core/src/overheard.rs`):
+chosen on the screen, so Settings has no card for them. Nobody has to
+ask for the next: it starts by itself, a few seconds after the last. Skip
+leaves the one on for another, and so does a choice the one on is not of.
+The conversations come from `overhear` (`crates/cw-core/src/overheard.rs`):
 
 - A **contest's** are a run's, worked by the perfect operator as Hear a
   QSO's are (`contest/overheard.rs`), but by a station drawn for them: a
@@ -235,7 +236,7 @@ so. Where the speed follows your copy, so do theirs, but nothing heard
 teaches the sampler. Nothing is scored or stored.
 
 What is sent shows as the stream's groups do (`StreamShow`): once it has
-been sent, as it plays, or letter by letter, each line under its station's
+been sent, letter by letter, or whole at the start, each line under its station's
 call. Letter by letter a station is named only once it has been heard out,
 as its call is still to be copied. The last 40 lines stay up, and stay
 once it stops, until something else plays or the screen is left. It plays

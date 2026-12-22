@@ -662,6 +662,7 @@ fn only_group_characters_slash_their_zero() {
             ".ch",
             ".group-text",
             ".letter-chip",
+            ".listen-glyph",
             ".listen-heard-item",
             ".log-call, .log-fields",
             ".over-who",

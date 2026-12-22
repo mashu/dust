@@ -19,14 +19,14 @@ const QSO_SHOWS: [(StreamShow, &str, &str); 3] = [
         "Each transmission shows once it has been sent: copy it by ear, then check.",
     ),
     (
-        StreamShow::AsItPlays,
-        "As it plays",
-        "Each transmission shows from the moment it starts: read along as it sounds.",
-    ),
-    (
         StreamShow::ByLetter,
         "Letter by letter",
-        "Each character shows just after it has sounded.",
+        "Each character shows as it plays, just after it has sounded.",
+    ),
+    (
+        StreamShow::FromTheStart,
+        "At the start",
+        "The whole transmission shows as it starts: read along as it sounds.",
     ),
 ];
 
@@ -56,7 +56,7 @@ pub fn ListenQsos(
     playing: bool,
     /// What has been heard of them, kept once they stop.
     overheard: Option<Overheard>,
-    /// Play them, or while they play, go on to another.
+    /// Play them, or while they play, leave the one on for another.
     on_play: EventHandler<()>,
     on_stop: EventHandler<()>,
     on_choice: EventHandler<QsoChoice>,
@@ -83,11 +83,11 @@ pub fn ListenQsos(
                 if playing {
                     div { class: "over-buttons",
                         button {
-                            id: control_id("btn", "next qso"),
+                            id: control_id("btn", "skip qso"),
                             class: "btn btn-secondary btn-sm",
-                            title: "Leave this one and hear another",
+                            title: "Leave this one for another. The next one starts by itself once this one ends.",
                             onclick: move |_| on_play.call(()),
-                            "Next QSO"
+                            "Skip"
                         }
                         button {
                             id: control_id("btn", "stop"),
@@ -108,7 +108,7 @@ pub fn ListenQsos(
                 },
                 None => rsx! {
                     p { class: "muted qso-waiting",
-                        "Listen in on stations talking to each other or working a contest, one QSO after another, until you press Stop."
+                        "Listen in on stations talking to each other or working a contest. Each QSO is followed by another, on its own, until you press Stop."
                     }
                 },
             }
