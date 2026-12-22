@@ -634,6 +634,31 @@ pub fn FoldPanel(#[props(into)] title: String, open: Signal<bool>, children: Ele
     }
 }
 
+/// The options of one topic there is less call for, folded away at the foot
+/// of the card they belong to, under a row that names the topic and says
+/// how they are `set`: nothing is taken off its card, and what is folded
+/// still shows what it is doing.
+#[component]
+pub fn OptionsFold(title: &'static str, set: String, children: Element) -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        button {
+            id: control_id(DISCLOSURE, title),
+            class: if open() { "options-fold open" } else { "options-fold" },
+            r#type: "button",
+            aria_expanded: if open() { "true" } else { "false" },
+            aria_controls: fold_panel_id(title),
+            onclick: move |_| open.toggle(),
+            span { class: "options-fold-says",
+                span { class: "options-fold-title", "{title}" }
+                span { class: "options-fold-set", "{set}" }
+            }
+            Icon { name: IconName::Chevron }
+        }
+        FoldPanel { title, open, {children} }
+    }
+}
+
 /// The id of what the card `title` folds away, for its head to point at.
 fn fold_panel_id(title: &str) -> String {
     control_id("panel", title)

@@ -1108,6 +1108,37 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
 .link-toggle:hover { color: var(--ink); border-color: var(--line-strong); }
 .link-toggle.on { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .link-toggle.open .icon { transform: rotate(180deg); }
+/* The less used options of a card's topic, folded away at its foot: a row as
+   wide as the card, as tall as a finger, that names them and says how they
+   are set. What it opens is set in a little, under it. */
+.options-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  text-align: left;
+  transition: border-color 0.15s var(--ease);
+}
+.options-fold:hover { border-color: var(--line-strong); }
+.options-fold-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; min-width: 0; }
+.options-fold-title { font-size: 0.86rem; font-weight: 650; color: var(--ink); }
+.options-fold-set { font-size: 0.78rem; color: var(--ink-dim); }
+.options-fold .icon {
+  flex: 0 0 auto;
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--ink-dim);
+  transition: transform 0.2s var(--ease);
+}
+.options-fold:hover .icon { color: var(--copper); }
+.options-fold.open .icon { transform: rotate(180deg); }
+.options-fold.open + .stack-sm { padding: 0.25rem 0 0.5rem; }
 .range-vis {
   position: relative;
   height: 6px;
@@ -3121,6 +3152,10 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
 /* What to do first to see what a step is about, where it is not on the
    screen: the run to start, or to resume. */
 .tour-first { margin: 0 0 0.2rem; font-size: 0.82rem; font-weight: 700; color: var(--copper-deep); }
+/* The characters the level's step is about, which the guide covers on a
+   phone where the card shows them. */
+.tour-play { margin: 0.3rem 0 0; font-size: 0.82rem; font-weight: 700; color: var(--ink-soft); }
+.tour-chars { color: var(--copper-deep); }
 .tour-moves { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .tour-move {
   display: inline-flex;

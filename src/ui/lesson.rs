@@ -51,7 +51,7 @@ pub fn Welcome(
                 span { class: "welcome-says",
                     span { class: "welcome-title", "I know some already" }
                     span { class: "welcome-note",
-                        "A guide through a first session, and the settings that matter most."
+                        "Two settings to fit the trainer to you, then a first group to copy."
                     }
                 }
                 Icon { name: IconName::Play }
@@ -925,12 +925,14 @@ mod tests {
         run(|| async {
             let (mut ui, _recorder) = Ui::app();
             ui.click("btn-guided-setup");
+            ui.click("nav-practice");
+            assert!(ui.shows("tour-next"), "{}", ui.html());
             ui.click("btn-first-lesson");
             assert_eq!(ui.screen(), "lesson");
             assert!(!ui.shows("tour-next"), "the guide stayed up");
             // The guide opened over it goes to where it starts.
             ui.click("btn-guided-setup");
-            assert_eq!(ui.screen(), "home");
+            assert_eq!(ui.screen(), "settings");
             assert!(ui.shows("tour-next"));
 
             let practised = [stored_session("2026-10-01", &[("KM", "KM")])];

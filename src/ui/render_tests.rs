@@ -760,11 +760,18 @@ fn settings_renders_every_card() {
     for needle in [
         "Character set",
         "Session shape",
-        "Pause after each group",
-        "Sends per group",
-        "Iambic A",
-        "Ultimatic",
+        "Groups per session",
+        "Group size",
         "Speed",
+        // The rest of a topic, folded on its own card under how it is set.
+        "disclosure-timing-and-repeats",
+        "10 s timeout, sent once",
+        "disclosure-key-and-paddles",
+        "Iambic B, 20 WPM",
+        "disclosure-sending-style",
+        "fists 35%, word space 1×",
+        "disclosure-when-it-moves",
+        "at 90%, up after 2, down after 1",
         // dioxus-ssr escapes the ampersand, so match the card note instead.
         "Volume, pitch and station strength",
         "Keying envelope",
@@ -772,6 +779,9 @@ fn settings_renders_every_card() {
         "Character sampling",
         "Band conditions",
         // The cards there is less call for, folded to their heads.
+        "disclosure-band-conditions",
+        "Fading, static and noise · 300 Hz filter",
+        "disclosure-keying-envelope",
         "disclosure-recognition",
         "disclosure-character-sampling",
         "disclosure-display",
@@ -795,8 +805,33 @@ fn settings_renders_every_card() {
         html.contains("class=\"stepper\""),
         "number fields should keep their steppers"
     );
-    // Every control says what it is to a screen reader: a number field's
-    // label is tied to its input, and a step button names what it steps.
+}
+
+/// Every control on Settings, those folded away among them, says what it is
+/// to a screen reader.
+#[test]
+fn every_control_on_settings_names_itself() {
+    #[component]
+    fn AllSettings() -> Element {
+        let settings = use_signal(TrainingSettings::default);
+        rsx! {
+            Keyed { screen: Screen::Settings,
+                SettingsView {
+                    settings,
+                    previewing: false,
+                    sample_playing: None,
+                    on_preview_band: move |_| {},
+                    on_stop_band: move |_| {},
+                    on_play_sample: move |_: String| {},
+                }
+            }
+        }
+    }
+    let mut ui = crate::testing::Ui::new(AllSettings, ());
+    ui.open_disclosures();
+    let html = ui.html();
+    // A number field's label is tied to its input, and a step button names
+    // what it steps.
     assert!(html.contains("for=\"number-key-speed\""), "{html}");
     assert!(html.contains("aria-label=\"Decrease Key speed (WPM)\""));
     assert!(html.contains("aria-label=\"Increase Rise time\""));
@@ -4633,6 +4668,7 @@ mod interactions {
     #[test]
     fn the_band_card_out_of_the_box() {
         let mut ui = Ui::new(DefaultBandHarness, ());
+        ui.unfold("band-conditions");
         assert!(ui.shows("fixed-stations-calling"), "{}", ui.html());
         // The copied station's, across the strengths it is drawn at: 0 down to
         // 3 dB under the strongest out of the box.
@@ -4662,10 +4698,10 @@ mod interactions {
         ui.click("less-slider-noise-level");
         assert!(ui.has("class=\"slider-value\">Off<"));
 
-        // The receiver's own controls are folded away under a line that
-        // says how they are set, and open from it.
+        // The receiver's own controls are folded away under a row that says
+        // how they are set, and open from it.
         assert!(!ui.has(r#"<span class="slider-name">RF gain</span>"#));
-        assert!(ui.has("Advanced receiver: AGC fast, RF gain full"));
+        assert!(ui.has("Advanced receiver") && ui.has("AGC fast, RF gain full"));
         ui.click("disclosure-advanced-receiver");
         assert!(
             ui.input_tag("disclosure-advanced-receiver")
@@ -4678,7 +4714,7 @@ mod interactions {
         assert!(ui.input_tag("more-slider-rf-gain").contains("disabled"));
         ui.click("less-slider-rf-gain");
         assert!(ui.has("<span class=\"slider-value\">\u{2212}1 dB</span>"));
-        assert!(ui.has("Advanced receiver: AGC fast, RF gain \u{2212}1 dB"));
+        assert!(ui.has("AGC fast, RF gain \u{2212}1 dB"));
 
         // The AGC's decay is Fast until you pick Slow, and is there only
         // while the AGC is on. There is no threshold to set.
@@ -4693,7 +4729,7 @@ mod interactions {
         assert!(!ui.input_tag("less-slider-rf-gain").contains("disabled"));
         ui.click("less-slider-rf-gain");
         assert!(ui.has("<span class=\"slider-value\">\u{2212}2 dB</span>"));
-        assert!(ui.has("Advanced receiver: AGC off, RF gain \u{2212}2 dB"));
+        assert!(ui.has("AGC off, RF gain \u{2212}2 dB"));
 
         // And it folds away again.
         ui.click("disclosure-advanced-receiver");
@@ -4865,7 +4901,9 @@ mod interactions {
     #[test]
     fn the_keyer_mode_can_be_switched() {
         let mut ui = Ui::new(SettingsHarness, ());
+        ui.unfold("key-and-paddles");
         ui.click("seg-ultimatic");
+        assert!(ui.has("Ultimatic, "), "the row it folds under says so");
         assert!(ui.has("Last paddle you close wins"));
         ui.click("seg-straight");
         assert!(ui.has("One contact"));

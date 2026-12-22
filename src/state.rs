@@ -98,12 +98,12 @@ impl Screen {
 }
 
 /// The guided setup (src/ui/tour.rs): which guide, the step on screen, and
-/// what the learner has done since it opened, which the steps on the
-/// practice side wait for.
+/// what the learner has done since it opened, which the steps of the session
+/// or the run wait for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tour {
     /// The guide to a contest run, for Contest mode, rather than the one to
-    /// a first session and the settings after it.
+    /// the settings to start from and a first session on them.
     pub contest: bool,
     pub step: usize,
     /// A session, or a run, was started.

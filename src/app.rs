@@ -2416,6 +2416,7 @@ mod ui_tests {
             assert!(!ui.has("Lock typing while sending is on"), "{}", ui.html());
             assert!(!ui.has("Keep it on"), "{}", ui.html());
             ui.click("nav-settings");
+            ui.unfold("timing-and-repeats");
             ui.commit("switch-lock-typing-while-sending", "false");
             assert!(!ui.with_app(|ctx| locked(&ctx.settings.peek())));
             ui.click("nav-practice");
@@ -2912,6 +2913,7 @@ mod ui_tests {
         run(|| async {
             let (mut ui, recorder) = Ui::app_with_settings(test_settings());
             ui.click("nav-settings");
+            ui.unfold("keying-envelope");
             ui.click("chip-dit");
             assert!(ui.has("test-chip playing"));
             assert_eq!(recorder.texts(), vec!["E".to_string()]);
@@ -2928,6 +2930,7 @@ mod ui_tests {
             let (mut ui, recorder) = Ui::app_with_settings(test_settings());
             recorder.build_error.set(true);
             ui.click("nav-settings");
+            ui.unfold("keying-envelope");
             ui.click("chip-dah");
             ui.advance(200).await;
             assert!(ui.has("No audio output device found"));
@@ -3378,6 +3381,7 @@ mod ui_tests {
         run(|| async {
             let (mut ui, recorder) = Ui::app_with_settings(test_settings());
             ui.click("nav-settings");
+            ui.unfold("keying-envelope");
             ui.click("btn-band-preview");
             assert!(ui.run_until(20_000, |_| !recorder.texts().is_empty()).await);
 
@@ -3413,6 +3417,7 @@ mod ui_tests {
             let (mut ui, recorder) = Ui::app_with_settings(test_settings());
             recorder.set(crate::audio::fake::Behaviour::RefuseToStart);
             ui.click("nav-settings");
+            ui.unfold("keying-envelope");
             ui.click("chip-dit");
             assert!(ui.run_until(5_000, |ui| ui.has("class=\"toast\"")).await);
             ui.advance(3_000).await;

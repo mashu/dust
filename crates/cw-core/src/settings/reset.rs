@@ -25,6 +25,16 @@ impl TrainingSettings {
         }
     }
 
+    /// Whether card `which` is as it shipped: whether its reset would change
+    /// nothing. Read of clamped settings, as a reset clamps what it leaves:
+    /// a speed still to be clamped is no change to the band.
+    pub fn as_shipped(&self, which: SettingsSection) -> bool {
+        let now = self.clone().clamp();
+        let mut shipped = now.clone();
+        shipped.reset_section(which);
+        shipped == now
+    }
+
     /// Put one card back as it was in `before`, where a reset of it left
     /// it: what Undo does after [`Self::reset_section`]. Every other card,
     /// changed since or not, is left as it is now. A later build's choice

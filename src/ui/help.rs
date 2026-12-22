@@ -433,7 +433,7 @@ pub fn character_set() -> Element {
             dt { "Country balance" }
             dd { "How evenly Callsigns sends the countries. At 0% they come as often as on the air, where most calls are American, and the first tiers, whose prefixes are one letter, are nearly all K, W, N and R. At 100% every country the tier can send comes up alike. Each country's calls stay its own: its prefixes, digits and suffixes as its real calls have them. A contest's callers keep the air's mix." }
             dt { "Words" }
-            dd { "Whole words, from the starter list or your own, one to a line. The starter list's prosigns are sent as the one sign each is, run together: + for AR and = for BT, typed as + and =. Where your keyboard has + or = on the keys right of P, those keys are the paddles in the answer box: turn off Paddles on the keys right of P (Session shape) to type them there." }
+            dd { "Whole words, from the starter list or your own, one to a line. The starter list's prosigns are sent as the one sign each is, run together: + for AR and = for BT, typed as + and =. Where your keyboard has + or = on the keys right of P, those keys are the paddles in the answer box: turn off Paddles on the keys right of P (Session shape, under Key and paddles) to type them there." }
             dt { "Contest" }
             dd { "A contest run in place of groups: callers answer your CQ and you log their call and exchange. The callsign tier shapes the callers' calls, as it shapes Callsigns'. A caller that is sending cannot hear you, one caller or a pile-up, as on the air: wait for it to finish before you send, and ask with ? (F7) if you missed it." }
             dt { "Unlock order" }
