@@ -7,6 +7,8 @@ rust-version.workspace = true
 description = "Pure Morse group-training domain logic"
 
 [dependencies]
+# The ragchews the Listen screen plays (src/overheard.rs), as text.
+ragchew-core = { path = "../ragchew-core" }
 serde = { version = "1", features = ["derive"] }
 # A contest run's log is kept as plain JSON, so a layout this version does not
 # know is written back as it was read.

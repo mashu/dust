@@ -39,7 +39,7 @@ by a build made with Google OAuth clients: [docs/sync.md](docs/sync.md#setting-u
 ## Test
 
 ```bash
-cargo test -p cw-core
+cargo test -p cw-core -p ragchew-core
 cargo test -p dust --features desktop
 ```
 

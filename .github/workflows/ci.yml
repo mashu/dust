@@ -95,6 +95,10 @@ jobs:
       - name: Doctests of cw-core
         run: cargo test -p cw-core --doc --locked
 
+      # The operators of the ragchews that Listen plays, with their doctest.
+      - name: Test ragchew-core
+        run: cargo test -p ragchew-core --locked
+
       - name: Test desktop app
         run: cargo llvm-cov -p dust --features desktop --locked --lcov --output-path lcov-dust.info
 
