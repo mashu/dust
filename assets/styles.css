@@ -3121,6 +3121,10 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
 /* What to do first to see what a step is about, where it is not on the
    screen: the run to start, or to resume. */
 .tour-first { margin: 0 0 0.2rem; font-size: 0.82rem; font-weight: 700; color: var(--copper-deep); }
+/* The characters the level's step is about, which the guide covers on a
+   phone where the card shows them. */
+.tour-play { margin: 0.3rem 0 0; font-size: 0.82rem; font-weight: 700; color: var(--ink-soft); }
+.tour-chars { color: var(--copper-deep); }
 .tour-moves { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .tour-move {
   display: inline-flex;
