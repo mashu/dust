@@ -59,8 +59,20 @@ fn window_len(unlocked: usize, window: PracticeWindow) -> usize {
 /// three letters and three digits. A callsign tier is never narrowed, nor
 /// are the characters of a word list.
 pub fn compute_char_pool(settings: &TrainingSettings) -> Vec<char> {
+    pool_within(settings, settings.curriculum.practice_window)
+}
+
+/// How many characters are in play: all that is unlocked on every axis the
+/// mode draws from, each character once, whatever the practice window keeps
+/// of them. Mixed's letters and digits both count, where
+/// [`unlocked_practice_count`] is the longer of the two.
+pub fn characters_in_play(settings: &TrainingSettings) -> usize {
+    pool_within(settings, PracticeWindow::All).len()
+}
+
+/// What `window` keeps of the characters unlocked, each once.
+fn pool_within(settings: &TrainingSettings, window: PracticeWindow) -> Vec<char> {
     let whole = !settings.curriculum.char_set_mode.draws_characters();
-    let window = settings.curriculum.practice_window;
     let mut pool: Vec<char> = Vec::new();
     for chars in unlocked_axes(settings) {
         let keep = if whole {
@@ -168,6 +180,34 @@ mod tests {
     #[test]
     fn a_callsign_tier_has_no_newest_character() {
         assert_eq!(newest_unlocked(&at_level_3(CharSetMode::Callsign)), None);
+    }
+
+    /// Every character unlocked is in play, the letters and the digits of
+    /// Mixed alike, and the practice window takes none of them out. Mixed as
+    /// it ships sends K, M, 0 and 1, and was said to have two in play.
+    #[test]
+    fn in_play_is_every_character_unlocked_on_any_axis() {
+        let shipped = TrainingSettings::default();
+        assert_eq!(shipped.curriculum.char_set_mode, CharSetMode::Mixed);
+        assert_eq!(compute_char_pool(&shipped), ['K', 'M', '0', '1']);
+        assert_eq!(characters_in_play(&shipped), 4);
+        assert_eq!(unlocked_practice_count(&shipped), 2, "the longer axis");
+
+        let mut mixed = at_level_3(CharSetMode::Mixed);
+        assert_eq!(characters_in_play(&mixed), 8);
+        mixed.curriculum.practice_window = PracticeWindow::Last3;
+        assert_eq!(compute_char_pool(&mixed).len(), 6);
+        assert_eq!(characters_in_play(&mixed), 8, "the window is not the pool");
+        // All letters: the digits are not sent, and are not in play.
+        mixed.curriculum.mixed_letters_percent = 100;
+        assert_eq!(characters_in_play(&mixed), 4);
+        // One axis, and the count is the level's.
+        assert_eq!(characters_in_play(&at_level_3(CharSetMode::Koch)), 4);
+        assert_eq!(characters_in_play(&at_level_3(CharSetMode::Digits)), 4);
+        // A digit in the unlock order and in the digits is one character.
+        let mut twice = at_level_3(CharSetMode::Mixed);
+        twice.type_sequence("01KM");
+        assert_eq!(characters_in_play(&twice), compute_char_pool(&twice).len());
     }
 
     #[test]

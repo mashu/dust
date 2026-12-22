@@ -2,9 +2,9 @@ use cw_core::{
     CALLSIGN_TIER_MAX, CallSpec, CallerOdds, CharSetMode, ContestKind, ContestPreset, FAREWELLS,
     Fill, GROUP_SIZE_MAX, LevelAxis, MAX_DIGITS_LEVEL, Odd, PracticeWindow, RunStyle,
     SEQUENCE_PRESETS, STARTER_WORDS, STYLE_EVEN, Sender, SequenceChoice, SettingsSection,
-    TrainingSettings, TuCall, WORD_LIST_MAX, WordList, compute_char_pool, corner_shares,
-    current_practice_window, greeting, into_shape, parse_callsign, shape_corners, shares_without,
-    tier_examples, toggle_corner, unlocked_practice_count,
+    TrainingSettings, TuCall, WORD_LIST_MAX, WordList, characters_in_play, compute_char_pool,
+    corner_shares, current_practice_window, greeting, into_shape, parse_callsign, shape_corners,
+    shares_without, tier_examples, toggle_corner, unlocked_practice_count,
 };
 use dioxus::prelude::*;
 
@@ -1001,6 +1001,9 @@ struct Charset {
     letters_percent: u32,
     /// How evenly Callsigns mode sends the countries, in percent.
     country_balance: u32,
+    /// Every character unlocked, Mixed's letters and digits together.
+    in_play: usize,
+    /// What the practice window is measured against: the longer axis.
     unlocked: usize,
     window: PracticeWindow,
     pool: Vec<char>,
@@ -1045,6 +1048,7 @@ impl Charset {
             digits_level: settings.level(LevelAxis::Digits),
             letters_percent: c.mixed_letters_percent,
             country_balance: c.callsign_country_balance,
+            in_play: characters_in_play(settings),
             unlocked: unlocked_practice_count(settings),
             window: current_practice_window(settings),
             pool: compute_char_pool(settings),
@@ -1088,7 +1092,7 @@ impl Charset {
         } else if self.mode == CharSetMode::Words {
             format!("{what} · {}", count_words(self.words.len()))
         } else {
-            format!("{what} · {} in play", self.unlocked)
+            format!("{what} · {} in play", self.in_play)
         }
     }
 }

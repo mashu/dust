@@ -1980,6 +1980,23 @@ fn every_settings_card_says_what_its_options_do() {
     });
 }
 
+/// The Character set card counts every character in play: as it ships, two
+/// letters and two digits, which it said were two.
+#[test]
+fn the_character_set_card_counts_letters_and_digits_in_play() {
+    run(|| async {
+        let (mut ui, _recorder) = Ui::app();
+        ui.click("nav-settings");
+        assert!(
+            ui.has("Letters and digits together · 4 in play"),
+            "{}",
+            ui.html()
+        );
+        ui.commit("field-digits-level", "4");
+        assert!(ui.has("Letters and digits together · 7 in play"));
+    });
+}
+
 /// The cards there is least call for start folded to their heads, their
 /// tools hidden with what they hold, and each opens from its head and
 /// folds away again; the rest of the page stays as it was.

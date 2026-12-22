@@ -130,9 +130,9 @@ pub use settings::{
     SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ, STARTER_WORDS, STATIONS_MAX, STATIONS_MIN,
     STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, SettingsSection, SpeedPath, StreamShow, StyleChoice,
     TrainingSettings, UnreadValue, VOLUME_MAX, VOLUME_MIN, WORD_LIST_MAX, WPM_MAX, WPM_MIN,
-    WordList, adaptive_speed_on, adapts_group_size, adapts_speed, aim_section, class_reading,
-    clean_word, compute_char_pool, current_practice_window, newest_unlocked, power_reading,
-    section_code, state_code, unlocked_practice_count,
+    WordList, adaptive_speed_on, adapts_group_size, adapts_speed, aim_section, characters_in_play,
+    class_reading, clean_word, compute_char_pool, current_practice_window, newest_unlocked,
+    power_reading, section_code, state_code, unlocked_practice_count,
 };
 pub use span::LengthForecast;
 pub use speed::SpeedForecast;
