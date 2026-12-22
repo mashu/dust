@@ -1,0 +1,77 @@
+# Lint the builds only a Mac can compile: the desktop app on macOS, and the
+# phone app for iOS.
+#
+# Actions → macOS checks → Run workflow, on any branch. Run it on main before
+# a release is tagged, and on a branch that touches what only Apple's builds
+# compile: the iOS audio session, WKWebView, CoreAudio, where files go on a
+# Mac. Neither runs with CI: GitHub's macOS runners are few, and one that
+# never came failed a whole CI run, and held up Pages and releases, which
+# wait for it to pass.
+
+name: macOS checks
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The Rust every job builds with, the same in every workflow
+  # (scripts/check-pinned-versions.sh): a new stable's lints wait for a
+  # deliberate move.
+  RUST_TOOLCHAIN: "1.99.1"
+
+jobs:
+  ios-check:
+    name: iOS type-check
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios-sim
+          components: clippy
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ios-check
+
+      # The simulator target needs no signing and no Apple account, so this
+      # catches iOS regressions — including the AVAudioSession code and cpal's
+      # CoreAudio backend — under the workspace lints. The IPA itself is built
+      # on demand by the iOS IPA workflow.
+      - name: Lint the iOS build
+        run: cargo clippy -p dust --no-default-features --features mobile --target aarch64-apple-ios-sim --locked -- -D warnings
+
+  # Its tests are compiled too, and run on Linux alone, in CI.
+  desktop-check:
+    name: Desktop lint (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: desktop-check-macos-latest
+
+      - name: Lint the desktop build
+        run: cargo clippy --workspace --features desktop --all-targets --locked -- -D warnings

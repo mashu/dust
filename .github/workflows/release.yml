@@ -11,7 +11,8 @@
 #
 # Only a commit whose CI passed on a push to main is released: the bundles
 # below run no tests of their own. A tag pushed while that CI run is still
-# going waits for it.
+# going waits for it. CI has no macOS in it: run macOS checks (macos.yml) on
+# main first, or the macOS and iOS builds below are the first to find out.
 #
 # GitHub-hosted runners produce Linux, Windows, and macOS desktop bundles
 # (each on its native OS). The web app is deployed separately to GitHub Pages.

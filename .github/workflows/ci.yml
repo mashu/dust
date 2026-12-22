@@ -187,47 +187,15 @@ jobs:
       - name: Lint the mobile build
         run: cargo clippy -p dust --no-default-features --features mobile --target aarch64-linux-android --locked -- -D warnings
 
-  ios-check:
-    name: iOS type-check
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios-sim
-          components: clippy
-
-      - name: Cache Rust builds
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ios-check
-
-      # The simulator target needs no signing and no Apple account, so this
-      # catches iOS regressions — including the AVAudioSession code and cpal's
-      # CoreAudio backend — on every PR, under the workspace lints. The IPA
-      # itself is built on demand by the iOS IPA workflow.
-      - name: Lint the iOS build
-        run: cargo clippy -p dust --no-default-features --features mobile --target aarch64-apple-ios-sim --locked -- -D warnings
-
-  # The desktop app is tested on Linux only. Windows and macOS each compile
-  # code of their own — WebView2 or WKWebView, WASAPI or CoreAudio, the
-  # floating window's click-through, where files go — so each is linted on
-  # its own runner, tests included, before a release has to find out.
+  # The desktop app is tested on Linux only. Windows compiles code of its own
+  # — WebView2, WASAPI, the floating window's click-through, where files go —
+  # so it is linted on its own runner, tests included, before a release has to
+  # find out. macOS and iOS are linted the same way by macos.yml, by hand:
+  # a macOS runner can be a long time coming, or never come, and everything
+  # that waits for this workflow, Pages and a release, would wait with it.
   desktop-check:
-    name: Desktop lint (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Windows
-            os: windows-latest
-          - name: macOS
-            os: macos-latest
+    name: Desktop lint (Windows)
+    runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -241,7 +209,7 @@ jobs:
       - name: Cache Rust builds
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: desktop-check-${{ matrix.os }}
+          shared-key: desktop-check-windows-latest
 
       - name: Lint the desktop build
         run: cargo clippy --workspace --features desktop --all-targets --locked -- -D warnings
