@@ -1054,6 +1054,26 @@ mod tests {
     /// Putting the character set back is clamped with it: a level stored
     /// above what the default alphabet carries is read inside it at once,
     /// rather than waiting for the next pass to repair it.
+    /// A card is as it shipped until something on it moves, whatever else
+    /// has, and again once it is reset.
+    #[test]
+    fn a_card_is_as_shipped_until_something_on_it_moves() {
+        let mut settings = TrainingSettings::default();
+        settings.playback.char_wpm_max = 22.0;
+        settings.curriculum.level = 9;
+        let (band, envelope) = (
+            SettingsSection::BandConditions,
+            SettingsSection::KeyingEnvelope,
+        );
+        assert!(settings.as_shipped(band) && settings.as_shipped(envelope));
+        assert!(!settings.as_shipped(SettingsSection::Speed));
+        settings.band.noise_enabled = false;
+        assert!(!settings.as_shipped(band) && settings.as_shipped(envelope));
+        settings.band.steepness = 12.0;
+        settings.reset_section(band);
+        assert!(settings.as_shipped(band) && !settings.as_shipped(envelope));
+    }
+
     #[test]
     fn resetting_a_section_leaves_nothing_to_repair() {
         let mut s = TrainingSettings::default();

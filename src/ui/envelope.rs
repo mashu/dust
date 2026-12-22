@@ -8,9 +8,11 @@ use cw_core::{
 use dioxus::prelude::*;
 
 use crate::format::percent;
-use crate::ui::app_widgets::SectionReset;
+use crate::ui::app_widgets::{SectionReset, starts_open};
 use crate::ui::help;
-use crate::ui::widgets::{CardHead, Icon, IconName, SliderField, control_id, pretty_number};
+use crate::ui::widgets::{
+    CardHead, FoldPanel, Icon, IconName, SliderField, control_id, pretty_number,
+};
 
 const VIEW_W: f64 = 320.0;
 const VIEW_H: f64 = 120.0;
@@ -119,6 +121,9 @@ pub fn EnvelopeCard(
             smoothing: s.band.envelope_smoothing,
         }
     });
+    let open = use_signal(|| {
+        sample_playing.is_some() || starts_open(settings, SettingsSection::KeyingEnvelope)
+    });
     let envelope = envelope.read();
     let shape = &envelope.shape;
     let path = envelope_path(shape);
@@ -135,6 +140,7 @@ pub fn EnvelopeCard(
                 icon: IconName::Envelope,
                 title: "Keying envelope",
                 help: help::envelope(),
+                fold: open,
                 note: format!("A dit and a dah at {} WPM · dit {dot_ms} ms", shape.wpm as u32),
                 SectionReset {
                     card: "Keying envelope",
@@ -142,120 +148,122 @@ pub fn EnvelopeCard(
                     section: SettingsSection::KeyingEnvelope,
                 }
             }
-            div { class: "envelope-stage",
-                svg {
-                    class: "envelope-svg",
-                    view_box: "0 0 320 120",
-                    preserve_aspect_ratio: "none",
-                    defs {
-                        linearGradient { id: "dust-env-fill", x1: "0", y1: "0", x2: "0", y2: "1",
-                            stop { offset: "0%", style: "stop-color: var(--copper-lift); stop-opacity: 0.9;" }
-                            stop { offset: "50%", style: "stop-color: var(--copper); stop-opacity: 0.55;" }
-                            stop { offset: "100%", style: "stop-color: var(--copper-lift); stop-opacity: 0.9;" }
+            FoldPanel { title: "Keying envelope", open,
+                div { class: "envelope-stage",
+                    svg {
+                        class: "envelope-svg",
+                        view_box: "0 0 320 120",
+                        preserve_aspect_ratio: "none",
+                        defs {
+                            linearGradient { id: "dust-env-fill", x1: "0", y1: "0", x2: "0", y2: "1",
+                                stop { offset: "0%", style: "stop-color: var(--copper-lift); stop-opacity: 0.9;" }
+                                stop { offset: "50%", style: "stop-color: var(--copper); stop-opacity: 0.55;" }
+                                stop { offset: "100%", style: "stop-color: var(--copper-lift); stop-opacity: 0.9;" }
+                            }
+                        }
+                        line {
+                            x1: "{PAD_X}",
+                            y1: "{MID_Y}",
+                            x2: "{VIEW_W - PAD_X}",
+                            y2: "{MID_Y}",
+                            stroke: "var(--line-strong)",
+                            stroke_width: "1",
+                            stroke_dasharray: "3 4",
+                        }
+                        if rise_w > 0.5 {
+                            rect {
+                                x: "{PAD_X}",
+                                y: "10",
+                                width: "{rise_w}",
+                                height: "{VIEW_H - 30.0}",
+                                fill: "var(--info)",
+                                opacity: "0.14",
+                            }
+                        }
+                        path {
+                            d: "{path}",
+                            fill: "url(#dust-env-fill)",
+                            stroke: "var(--copper-deep)",
+                            stroke_width: "1.3",
+                            stroke_linejoin: "round",
                         }
                     }
-                    line {
-                        x1: "{PAD_X}",
-                        y1: "{MID_Y}",
-                        x2: "{VIEW_W - PAD_X}",
-                        y2: "{MID_Y}",
-                        stroke: "var(--line-strong)",
-                        stroke_width: "1",
-                        stroke_dasharray: "3 4",
+                    div { class: "envelope-axis", "aria-hidden": "true",
+                        span { style: "width: {dit_share}%;", "dit" }
+                        span { "dah" }
                     }
-                    if rise_w > 0.5 {
-                        rect {
-                            x: "{PAD_X}",
-                            y: "10",
-                            width: "{rise_w}",
-                            height: "{VIEW_H - 30.0}",
-                            fill: "var(--info)",
-                            opacity: "0.14",
+                    div { class: "envelope-legend",
+                        span { class: "legend-item",
+                            span { class: "legend-swatch" }
+                            "Keyed tone"
+                        }
+                        span { class: "legend-item",
+                            span { class: "legend-swatch rise" }
+                            "Rise window {pretty_number(envelope.rise_ms)} ms"
+                        }
+                        span { class: "legend-item", "{sharpness}" }
+                    }
+                }
+                if rise_warning {
+                    p { class: "muted", style: "margin: 0; color: var(--warn);",
+                        "The ramp covers most of a dit at this speed — shorten the rise time or slow the sending."
+                    }
+                }
+                div { class: "field-grid",
+                    SliderField {
+                        label: "Rise time".to_string(),
+                        value_label: format!("{} ms", pretty_number(envelope.rise_ms)),
+                        value: envelope.rise_ms,
+                        min: STEEPNESS_MIN_MS,
+                        max: STEEPNESS_MAX_MS,
+                        step: 1.0,
+                        disabled: false,
+                        onchange: move |v| settings.write().band.steepness = v,
+                    }
+                    SliderField {
+                        label: "Edge smoothing".to_string(),
+                        value_label: percent(envelope.smoothing),
+                        value: envelope.smoothing,
+                        min: 0.0,
+                        max: 1.0,
+                        step: 0.05,
+                        disabled: false,
+                        onchange: move |v| settings.write().band.envelope_smoothing = v,
+                    }
+                }
+                div { class: "row-between",
+                    span { class: "eyebrow", "Test it" }
+                    if playing.is_some() {
+                        button {
+                            id: control_id("btn", "sample stop"),
+                            class: "btn btn-secondary btn-sm",
+                            onclick: move |_| on_stop.call(()),
+                            Icon { name: IconName::Stop }
+                            "Stop"
                         }
                     }
-                    path {
-                        d: "{path}",
-                        fill: "url(#dust-env-fill)",
-                        stroke: "var(--copper-deep)",
-                        stroke_width: "1.3",
-                        stroke_linejoin: "round",
-                    }
                 }
-                div { class: "envelope-axis", "aria-hidden": "true",
-                    span { style: "width: {dit_share}%;", "dit" }
-                    span { "dah" }
-                }
-                div { class: "envelope-legend",
-                    span { class: "legend-item",
-                        span { class: "legend-swatch" }
-                        "Keyed tone"
-                    }
-                    span { class: "legend-item",
-                        span { class: "legend-swatch rise" }
-                        "Rise window {pretty_number(envelope.rise_ms)} ms"
-                    }
-                    span { class: "legend-item", "{sharpness}" }
-                }
-            }
-            if rise_warning {
-                p { class: "muted", style: "margin: 0; color: var(--warn);",
-                    "The ramp covers most of a dit at this speed — shorten the rise time or slow the sending."
-                }
-            }
-            div { class: "field-grid",
-                SliderField {
-                    label: "Rise time".to_string(),
-                    value_label: format!("{} ms", pretty_number(envelope.rise_ms)),
-                    value: envelope.rise_ms,
-                    min: STEEPNESS_MIN_MS,
-                    max: STEEPNESS_MAX_MS,
-                    step: 1.0,
-                    disabled: false,
-                    onchange: move |v| settings.write().band.steepness = v,
-                }
-                SliderField {
-                    label: "Edge smoothing".to_string(),
-                    value_label: percent(envelope.smoothing),
-                    value: envelope.smoothing,
-                    min: 0.0,
-                    max: 1.0,
-                    step: 0.05,
-                    disabled: false,
-                    onchange: move |v| settings.write().band.envelope_smoothing = v,
-                }
-            }
-            div { class: "row-between",
-                span { class: "eyebrow", "Test it" }
-                if playing.is_some() {
-                    button {
-                        id: control_id("btn", "sample stop"),
-                        class: "btn btn-secondary btn-sm",
-                        onclick: move |_| on_stop.call(()),
-                        Icon { name: IconName::Stop }
-                        "Stop"
-                    }
-                }
-            }
-            div { class: "test-chips",
-                for chip in CHIPS.iter() {
-                    {
-                        let text = chip.text.to_string();
-                        let is_playing = playing.as_deref() == Some(chip.text);
-                        rsx! {
-                            button {
-                                id: control_id("chip", chip.label),
-                                class: if is_playing { "test-chip playing" } else { "test-chip" },
-                                onclick: move |_| on_play.call(text.clone()),
-                                Icon { name: if is_playing { IconName::Stop } else { IconName::Play } }
-                                "{chip.label}"
-                                span { class: "code", "{chip.code}" }
+                div { class: "test-chips",
+                    for chip in CHIPS.iter() {
+                        {
+                            let text = chip.text.to_string();
+                            let is_playing = playing.as_deref() == Some(chip.text);
+                            rsx! {
+                                button {
+                                    id: control_id("chip", chip.label),
+                                    class: if is_playing { "test-chip playing" } else { "test-chip" },
+                                    onclick: move |_| on_play.call(text.clone()),
+                                    Icon { name: if is_playing { IconName::Stop } else { IconName::Play } }
+                                    "{chip.label}"
+                                    span { class: "code", "{chip.code}" }
+                                }
                             }
                         }
                     }
                 }
-            }
-            p { class: "muted hint small",
-                "Samples use your current tone, speed and band settings."
+                p { class: "muted hint small",
+                    "Samples use your current tone, speed and band settings."
+                }
             }
         }
     }

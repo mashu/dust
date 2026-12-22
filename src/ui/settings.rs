@@ -27,8 +27,8 @@ use crate::ui::paddle::PaddlePad;
 use crate::ui::settings_charset::CharsetCard;
 use crate::ui::settings_station::StationCard;
 use crate::ui::widgets::{
-    CardHead, FoldPanel, Icon, IconName, NumberField, Seg, SettingsRange, SliderField, Switch,
-    control_id, db_share, html_bool, pretty_number, range_label, share_db, whole,
+    CardHead, FoldPanel, Icon, IconName, NumberField, OptionsFold, Seg, SettingsRange, SliderField,
+    Switch, control_id, db_share, html_bool, pretty_number, range_label, share_db, whole,
 };
 
 /// What an aim is called on screen.
@@ -115,9 +115,12 @@ pub fn SettingsView(
                 p { class: "page-sub", "Everything the trainer sends, and how hard it makes you work." }
             }
             // From what a learner sets first to what there is least call
-            // for: the cards the guided setup walks through, in its order;
-            // then the band and the keying envelope, the most there is to
-            // set; then the cards that start folded, under every open one.
+            // for. Every option is on the card of its topic: an open card
+            // shows what is set often, and folds the rest away at its own
+            // foot under a row that says how it is set ([`OptionsFold`]).
+            // Then the cards that fold whole, the band and the keying
+            // envelope first, the most there is to set: those two start
+            // open for whoever has set them.
             if !contest {
                 ExperienceCard { settings }
             }
@@ -258,6 +261,8 @@ struct SessionShape {
     group_timeout: f64,
     group_pause_sec: f64,
     countdown_sec: u32,
+    /// How many times a group is sent, fewest and most.
+    sends: (f64, f64),
     lock_input: bool,
     keyer_mode: KeyerMode,
     keyer_wpm: f64,
@@ -283,12 +288,54 @@ impl SessionShape {
             group_timeout: p.group_timeout,
             group_pause_sec: p.group_pause_sec,
             countdown_sec: p.countdown_sec,
+            sends: {
+                let sends = settings.range(RangeSetting::GroupRepeat);
+                (sends.min, if sends.linked { sends.min } else { sends.max })
+            },
             lock_input: p.lock_input_during_group_playback,
             keyer_mode: p.keyer_mode,
             keyer_wpm: p.keyer_wpm,
             paddle_swap: p.paddle_swap,
             paddle_keys_by_place: p.paddle_keys_by_place,
         }
+    }
+}
+
+impl SessionShape {
+    /// How the timing and the repeats are set, for the row they fold under:
+    /// "10 s timeout, sent once". What is off by default is said once it is
+    /// on.
+    fn timing_set(&self) -> String {
+        let mut says = vec![if self.group_timeout > 0.0 {
+            format!("{} s timeout", pretty_number(self.group_timeout))
+        } else {
+            "no timeout".to_string()
+        }];
+        if self.group_pause_sec > 0.0 {
+            says.push(format!("{} s pause", pretty_number(self.group_pause_sec)));
+        }
+        says.push(match self.sends {
+            (_, most) if most <= 1.0 => "sent once".to_string(),
+            (fewest, most) => format!("sent {}×", range_label(fewest, most)),
+        });
+        if self.lock_input {
+            says.push("typing locked".to_string());
+        }
+        says.join(", ")
+    }
+
+    /// How the key is set, for the row it folds under: "Iambic B, 20 WPM".
+    fn key_set(&self) -> String {
+        let mode = KEYER_MODES
+            .iter()
+            .find(|(mode, _)| *mode == self.keyer_mode)
+            .map_or("", |(_, label)| label);
+        let swapped = if self.paddle_swap && !self.keyer_mode.is_straight() {
+            ", paddles swapped"
+        } else {
+            ""
+        };
+        format!("{mode}, {} WPM{swapped}", pretty_number(self.keyer_wpm))
     }
 }
 
@@ -360,6 +407,11 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                         unit: "min",
                         onchange: move |v| settings.write().contest.contest_minutes = whole(v),
                     }
+                    Countdown {
+                        settings,
+                        label: "Countdown before the first CQ",
+                        seconds: s.countdown_sec,
+                    }
                 } else {
                     NumberField {
                         label: if s.callsigns {
@@ -375,37 +427,6 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                         step: 1.0,
                         onchange: move |v| settings.write().curriculum.num_groups = whole(v),
                     }
-                    NumberField {
-                        label: "Answer timeout",
-                        value: s.group_timeout,
-                        min: 0.0,
-                        max: GROUP_TIMEOUT_MAX_SEC,
-                        step: 1.0,
-                        unit: "sec",
-                        onchange: move |v| settings.write().playback.group_timeout = v,
-                    }
-                    NumberField {
-                        label: "Pause after each group",
-                        value: s.group_pause_sec,
-                        min: 0.0,
-                        max: GROUP_PAUSE_MAX_SEC,
-                        step: 0.5,
-                        unit: "sec",
-                        onchange: move |v| settings.write().playback.group_pause_sec = v,
-                    }
-                }
-                NumberField {
-                    label: if s.contest {
-                        "Countdown before the first CQ"
-                    } else {
-                        "Countdown before the first group"
-                    },
-                    value: f64::from(s.countdown_sec),
-                    min: 0.0,
-                    max: f64::from(COUNTDOWN_MAX_SEC),
-                    step: 1.0,
-                    unit: "sec",
-                    onchange: move |v| settings.write().playback.countdown_sec = whole(v),
                 }
             }
             if s.contest {
@@ -417,13 +438,6 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                     description: "{SHOW_COPY_NOTE}",
                     checked: s.show_copy,
                     onchange: move |on| settings.write().contest.contest_show_copy = on,
-                }
-            } else {
-                p { class: "muted hint small",
-                    "Time to read the last group before the next send. Zero keeps contest pace. Repeats of the same group stay a word space apart."
-                }
-                p { class: "muted hint small",
-                    "The answer timeout moves on from a group you have not started; at 0 it never does. Once you type, the group waits for you: it is checked when every character is in, or when you press Next or Enter."
                 }
             }
             // A callsign or a word is as long as it is, so there is nothing to
@@ -458,62 +472,114 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
             }
             // A caller sends again when you ask, and you type as it sends.
             if !s.contest {
-                SettingsRange {
-                    settings,
-                    which: RangeSetting::GroupRepeat,
-                    label: "Sends per group",
-                    unit: "×",
-                    min_bound: f64::from(GROUP_REPEAT_MIN),
-                    max_bound: f64::from(GROUP_REPEAT_MAX),
-                    step: 1.0,
-                    hint: repeat_hint,
-                }
-                Switch {
-                    title: "Lock typing while sending",
-                    description: "Keeps you copying by ear instead of typing along. While it is on, a group longer than one character is typed only once it has been heard whole, so its characters get a copy time but no recognition time, and none at all when a group is sent more than once: turn it off and key each one as you hear it to time how fast you recognise it.",
-                    checked: s.lock_input,
-                    onchange: move |on| settings.write().playback.lock_input_during_group_playback = on,
-                }
-            }
-            div { class: "field",
-                span { class: "field-label", "Key" }
-                div { class: "segmented", role: "group", aria_label: "Key",
-                    for (mode, label) in KEYER_MODES {
-                        Seg {
-                            label,
-                            active: s.keyer_mode == mode,
-                            onclick: move |_| settings.write().playback.keyer_mode = mode,
+                OptionsFold { title: "Timing and repeats", set: s.timing_set(),
+                    div { class: "field-grid",
+                        NumberField {
+                            label: "Answer timeout",
+                            value: s.group_timeout,
+                            min: 0.0,
+                            max: GROUP_TIMEOUT_MAX_SEC,
+                            step: 1.0,
+                            unit: "sec",
+                            onchange: move |v| settings.write().playback.group_timeout = v,
+                        }
+                        NumberField {
+                            label: "Pause after each group",
+                            value: s.group_pause_sec,
+                            min: 0.0,
+                            max: GROUP_PAUSE_MAX_SEC,
+                            step: 0.5,
+                            unit: "sec",
+                            onchange: move |v| settings.write().playback.group_pause_sec = v,
+                        }
+                        Countdown {
+                            settings,
+                            label: "Countdown before the first group",
+                            seconds: s.countdown_sec,
                         }
                     }
-                }
-                p { class: "muted hint small",
-                    "{keyer_description(s.keyer_mode)}"
+                    p { class: "muted hint small",
+                        "The answer timeout moves on from a group you have not started; at 0 it never does. Once you type, the group waits for you: it is checked when every character is in, or when you press Next or Enter."
+                    }
+                    p { class: "muted hint small",
+                        "The pause is time to read the last group before the next send. Zero keeps contest pace. Repeats of the same group stay a word space apart."
+                    }
+                    SettingsRange {
+                        settings,
+                        which: RangeSetting::GroupRepeat,
+                        label: "Sends per group",
+                        unit: "×",
+                        min_bound: f64::from(GROUP_REPEAT_MIN),
+                        max_bound: f64::from(GROUP_REPEAT_MAX),
+                        step: 1.0,
+                        hint: repeat_hint,
+                    }
+                    Switch {
+                        title: "Lock typing while sending",
+                        description: "Keeps you copying by ear instead of typing along. While it is on, a group longer than one character is typed only once it has been heard whole, so its characters get a copy time but no recognition time, and none at all when a group is sent more than once: turn it off and key each one as you hear it to time how fast you recognise it.",
+                        checked: s.lock_input,
+                        onchange: move |on| settings.write().playback.lock_input_during_group_playback = on,
+                    }
                 }
             }
-            NumberField {
-                label: "Key speed",
-                value: s.keyer_wpm,
-                min: WPM_MIN,
-                max: WPM_MAX,
-                step: 1.0,
-                unit: "WPM",
-                onchange: move |v| settings.write().playback.keyer_wpm = v,
-            }
-            PaddlePad { mode: s.keyer_mode }
-            if !s.keyer_mode.is_straight() {
+            OptionsFold { title: "Key and paddles", set: s.key_set(),
+                div { class: "field",
+                    span { class: "field-label", "Key" }
+                    div { class: "segmented", role: "group", aria_label: "Key",
+                        for (mode, label) in KEYER_MODES {
+                            Seg {
+                                label,
+                                active: s.keyer_mode == mode,
+                                onclick: move |_| settings.write().playback.keyer_mode = mode,
+                            }
+                        }
+                    }
+                    p { class: "muted hint small",
+                        "{keyer_description(s.keyer_mode)}"
+                    }
+                }
+                NumberField {
+                    label: "Key speed",
+                    value: s.keyer_wpm,
+                    min: WPM_MIN,
+                    max: WPM_MAX,
+                    step: 1.0,
+                    unit: "WPM",
+                    onchange: move |v| settings.write().playback.keyer_wpm = v,
+                }
+                PaddlePad { mode: s.keyer_mode }
+                if !s.keyer_mode.is_straight() {
+                    Switch {
+                        title: "Swap [ and ] paddles",
+                        description: "[ is dit and ] is dah. Turn this on if your paddles are the other way around.",
+                        checked: s.paddle_swap,
+                        onchange: move |on| settings.write().playback.paddle_swap = on,
+                    }
+                }
                 Switch {
-                    title: "Swap [ and ] paddles",
-                    description: "[ is dit and ] is dah. Turn this on if your paddles are the other way around.",
-                    checked: s.paddle_swap,
-                    onchange: move |on| settings.write().playback.paddle_swap = on,
+                    title: "Paddles on the keys right of P",
+                    description: "The two keys right of P are the paddles, whatever your keyboard types on them, as a USB paddle needs; in a box they key nothing into, such as your words or your call, they type. Turn this off to type what they type in the answer box too, such as + on a German keyboard or / and = on a Dvorak; then only [ and ] key the paddles.",
+                    checked: s.paddle_keys_by_place,
+                    onchange: move |on| settings.write().playback.paddle_keys_by_place = on,
                 }
             }
-            Switch {
-                title: "Paddles on the keys right of P",
-                description: "The two keys right of P are the paddles, whatever your keyboard types on them, as a USB paddle needs; in a box they key nothing into, such as your words or your call, they type. Turn this off to type what they type in the answer box too, such as + on a German keyboard or / and = on a Dvorak; then only [ and ] key the paddles.",
-                checked: s.paddle_keys_by_place,
-                onchange: move |on| settings.write().playback.paddle_keys_by_place = on,
-            }
+        }
+    }
+}
+
+/// How long is counted down before what is sent first: a group, or a run's
+/// first CQ, as `label` has it.
+#[component]
+fn Countdown(settings: Signal<TrainingSettings>, label: &'static str, seconds: u32) -> Element {
+    rsx! {
+        NumberField {
+            label,
+            value: f64::from(seconds),
+            min: 0.0,
+            max: f64::from(COUNTDOWN_MAX_SEC),
+            step: 1.0,
+            unit: "sec",
+            onchange: move |v| settings.write().playback.countdown_sec = whole(v),
         }
     }
 }
@@ -617,6 +683,17 @@ fn SpeedCard(settings: Signal<TrainingSettings>) -> Element {
                 max_bound: WPM_MAX,
                 step: 1.0,
             }
+            // What it shows and hides is the range under it.
+            Switch {
+                title: "Tie effective speed to character speed",
+                description: "Off gives you Farnsworth spacing controls.",
+                checked: speed.tied,
+                onchange: move |on| {
+                    let w = &mut *settings.write();
+                    w.playback.link_char_to_effective = on;
+                    w.sync_effective_to_char();
+                },
+            }
             if !speed.tied {
                 SettingsRange {
                     settings,
@@ -674,45 +751,43 @@ fn SpeedCard(settings: Signal<TrainingSettings>) -> Element {
             if speed.contest {
                 YourSpeed { settings }
             }
-            SliderField {
-                label: "Operator fists",
-                id: control_id("slider", "operator fists"),
-                value_label: if speed.fist_variation <= 0.0 {
-                    "Keyers".to_string()
-                } else {
-                    percent(speed.fist_variation)
-                },
-                value: speed.fist_variation,
-                min: 0.0,
-                max: 1.0,
-                step: 0.05,
-                disabled: false,
-                onchange: move |v| settings.write().playback.fist_variation = v,
-            }
-            p { class: "muted hint",
-                "How far the stations calling stray from a keyer — heavier or lighter elements, longer or shorter dahs, each operator sending their own way. At zero every station is a machine, which is what you want while a character is still new."
-            }
-            NumberField {
-                label: "Word space",
-                value: speed.extra_word_space,
-                min: EXTRA_WORD_SPACE_MIN,
-                max: EXTRA_WORD_SPACE_MAX,
-                step: 0.1,
-                unit: "×",
-                onchange: move |v| settings.write().playback.extra_word_space_multiplier = v,
-            }
-            p { id: "word-space-line", class: "muted hint small",
-                "Every gap between words and groups, times the standard seven units: 1× is standard, 2× twice as long, 0.5× half."
-            }
-            Switch {
-                title: "Tie effective speed to character speed",
-                description: "Off gives you Farnsworth spacing controls.",
-                checked: speed.tied,
-                onchange: move |on| {
-                    let w = &mut *settings.write();
-                    w.playback.link_char_to_effective = on;
-                    w.sync_effective_to_char();
-                },
+            OptionsFold {
+                title: "Sending style",
+                set: format!(
+                    "fists {}, word space {}×",
+                    percent(speed.fist_variation),
+                    pretty_number(speed.extra_word_space),
+                ),
+                SliderField {
+                    label: "Operator fists",
+                    id: control_id("slider", "operator fists"),
+                    value_label: if speed.fist_variation <= 0.0 {
+                        "Keyers".to_string()
+                    } else {
+                        percent(speed.fist_variation)
+                    },
+                    value: speed.fist_variation,
+                    min: 0.0,
+                    max: 1.0,
+                    step: 0.05,
+                    disabled: false,
+                    onchange: move |v| settings.write().playback.fist_variation = v,
+                }
+                p { class: "muted hint",
+                    "How far the stations calling stray from a keyer — heavier or lighter elements, longer or shorter dahs, each operator sending their own way. At zero every station is a machine, which is what you want while a character is still new."
+                }
+                NumberField {
+                    label: "Word space",
+                    value: speed.extra_word_space,
+                    min: EXTRA_WORD_SPACE_MIN,
+                    max: EXTRA_WORD_SPACE_MAX,
+                    step: 0.1,
+                    unit: "×",
+                    onchange: move |v| settings.write().playback.extra_word_space_multiplier = v,
+                }
+                p { id: "word-space-line", class: "muted hint small",
+                    "Every gap between words and groups, times the standard seven units: 1× is standard, 2× twice as long, 0.5× half."
+                }
             }
         }
     }
@@ -938,35 +1013,52 @@ fn AutoLevelSettingsCard(settings: Signal<TrainingSettings>) -> Element {
                 checked: a.auto_adjust_level,
                 onchange: move |on| settings.write().auto_level.auto_adjust_level = on,
             }
-            NumberField {
-                label: "Accuracy threshold",
-                value: a.auto_adjust_threshold,
-                min: ADJUST_THRESHOLD_MIN_PCT,
-                max: ADJUST_THRESHOLD_MAX_PCT,
-                step: 1.0,
-                unit: "%",
-                onchange: move |v| settings.write().auto_level.auto_adjust_threshold = v,
-            }
-            div { class: "field-grid",
+            OptionsFold { title: "When it moves", set: moves_when(&a),
                 NumberField {
-                    label: "Sessions above to level up",
-                    value: f64::from(a.auto_adjust_above_threshold_count),
-                    min: 0.0,
-                    max: f64::from(ADJUST_COUNT_MAX),
+                    label: "Accuracy threshold",
+                    value: a.auto_adjust_threshold,
+                    min: ADJUST_THRESHOLD_MIN_PCT,
+                    max: ADJUST_THRESHOLD_MAX_PCT,
                     step: 1.0,
-                    onchange: move |v| settings.write().auto_level.auto_adjust_above_threshold_count = whole(v),
+                    unit: "%",
+                    onchange: move |v| settings.write().auto_level.auto_adjust_threshold = v,
                 }
-                NumberField {
-                    label: "Sessions below to level down",
-                    value: f64::from(a.auto_adjust_below_threshold_count),
-                    min: 0.0,
-                    max: f64::from(ADJUST_COUNT_MAX),
-                    step: 1.0,
-                    onchange: move |v| settings.write().auto_level.auto_adjust_below_threshold_count = whole(v),
+                div { class: "field-grid",
+                    NumberField {
+                        label: "Sessions above to level up",
+                        value: f64::from(a.auto_adjust_above_threshold_count),
+                        min: 0.0,
+                        max: f64::from(ADJUST_COUNT_MAX),
+                        step: 1.0,
+                        onchange: move |v| settings.write().auto_level.auto_adjust_above_threshold_count = whole(v),
+                    }
+                    NumberField {
+                        label: "Sessions below to level down",
+                        value: f64::from(a.auto_adjust_below_threshold_count),
+                        min: 0.0,
+                        max: f64::from(ADJUST_COUNT_MAX),
+                        step: 1.0,
+                        onchange: move |v| settings.write().auto_level.auto_adjust_below_threshold_count = whole(v),
+                    }
                 }
             }
         }
     }
+}
+
+/// When auto level moves, for the row its numbers fold under: "at 90%, up
+/// after 2, down after 1". A count of zero never moves it that way.
+fn moves_when(auto: &AutoLevelSettings) -> String {
+    let after = |way: &str, sessions: u32| match sessions {
+        0 => format!("never {way}"),
+        sessions => format!("{way} after {sessions}"),
+    };
+    format!(
+        "at {}%, {}, {}",
+        pretty_number(auto.auto_adjust_threshold),
+        after("up", auto.auto_adjust_above_threshold_count),
+        after("down", auto.auto_adjust_below_threshold_count),
+    )
 }
 
 /// Where recognising a character counts as fast, instant (ICR), slow and

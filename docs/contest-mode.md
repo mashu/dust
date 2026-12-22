@@ -2502,6 +2502,7 @@ fist variation.
 | `stationsMin/Max` (`BandSettings`, `settings/mod.rs`) | Single: labelled "Band activity". Pile-up: "Callers at once", as today; as built its unit reads "callers" ("caller" held at one), and "Your filter fits 6 callers" follows it. Picking Pile-up while the range holds one station opens it to 1–3, as a pile-up of one is none and MRCE's starts busier than its single calls (`Ini.pas:261`); a range you have set is kept, and one the pile-up opened goes back to one station on leaving it, for Single or another character set (as built, 2026-10-29). The Band conditions reset, which puts the range back to one station, opens it again while Pile-up stays chosen |
 | `pileupSpreadHz` | Pile-up only: how far either side of the centre callers land; hidden for Single, where it does nothing |
 | Session shape's first field | "Minutes per run" in place of "Groups per session" (`SessionShapeCard`, `src/ui/settings.rs`) |
+| The Band conditions card | starts open, as a run is worked on it, where in group training it starts folded until something on it is set (`BandConditionsCard`, `src/ui/band.rs`) |
 
 **Hidden in Contest mode**
 (`the_settings_screen_only_offers_what_a_contest_has`,
@@ -2657,7 +2658,8 @@ the preset.
   14, ARRL DX's from W/VE `ATT` for 100, Simple QSO's `57N` for 579; Field
   Day and the Sprint cut nothing, and say that Real plays as Easy but for
   nobody slowing down; a fumble is named only where callers send a serial.
-  The card's note names the callers' habits in Contest mode, and under
+  The card's note says which habits are set in Contest mode ("easy
+  habits"), beside the fading, static and noise that are on, and under
   Rough habits a single caller's Band activity hint says QRM comes even at
   1. Its reset puts easy back. `clamp()` has nothing to bound: like the
   contest and its run style, the field holds only what it names.
@@ -2751,8 +2753,8 @@ the preset.
   never does." (§5.5), and under it the slider "Callers that flutter", 30%
   until moved, idle while the switch is off (`callerOdds.flutter`). Off as
   it ships, as MorseRunner's `Flutter` is (`Ini.pas:265`); Contester turns
-  it on and First QSO and Club off, and the Band card's note in Contest
-  mode names it ("fading and flutter"). Read back, anything but true or
+  it on and First QSO and Club off, and the Band card's note names it
+  while it is on ("fading, flutter, static and noise"). Read back, anything but true or
   false is off; its card's reset turns it off; `clamp()` has nothing to
   bound.
 - **On disk, Contest is written like a session (9.1):** `"charSetMode":

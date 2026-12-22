@@ -372,7 +372,7 @@ fn by_place_hint(typed: char, group_box: bool) -> String {
         ""
     };
     format!(
-        "That {typed} keyed a paddle: the keys right of P are the paddles. To type {typed}, turn off Paddles on the keys right of P under Settings → Session shape{keypad}. A USB paddle that keys through them needs it on."
+        "That {typed} keyed a paddle: the keys right of P are the paddles. To type {typed}, turn off Paddles on the keys right of P under Settings → Session shape → Key and paddles{keypad}. A USB paddle that keys through them needs it on."
     )
 }
 

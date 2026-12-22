@@ -61,6 +61,12 @@ pub fn TextField(
     }
 }
 
+/// Whether a card that folds whole starts open: once anything on it is not
+/// as it shipped, so what the learner has set is where they left it.
+pub fn starts_open(settings: Signal<TrainingSettings>, card: SettingsSection) -> bool {
+    !settings.peek().as_shipped(card)
+}
+
 /// Put one card back to its defaults.
 ///
 /// Sits with the card's own tools rather than in one page-wide "reset

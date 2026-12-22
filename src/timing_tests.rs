@@ -529,6 +529,7 @@ fn turned_off_in_settings_the_next_session_keyed_along_is_timed() {
         store.mark_tutorial_done();
         let (mut ui, recorder) = Ui::launch(store);
         ui.click("nav-settings");
+        ui.unfold("timing-and-repeats");
         ui.commit("switch-lock-typing-while-sending", "false");
         assert!(!ui.with_app(|ctx| {
             ctx.settings

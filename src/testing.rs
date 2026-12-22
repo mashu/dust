@@ -1393,6 +1393,15 @@ impl Ui {
         panic!("disclosures kept opening onto more disclosures");
     }
 
+    /// Open the one panel called `name`, as a pointer does, where a test goes
+    /// to a control the page keeps folded away.
+    pub fn unfold(&mut self, name: &str) {
+        let id = format!("{DISCLOSURE}-{name}");
+        assert!(!self.is_open(&id), "{id:?} is open already");
+        self.click(&id);
+        assert!(self.is_open(&id), "{id:?} did not open");
+    }
+
     /// Whether a disclosure is showing what it hides. The markup says so with
     /// an `open` class, the same one the stylesheet turns the chevron on.
     fn is_open(&self, id: &str) -> bool {

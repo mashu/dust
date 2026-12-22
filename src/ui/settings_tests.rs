@@ -67,6 +67,7 @@ fn random_opens_every_fixed_value_into_a_range() {
     run(|| async {
         let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
         ui.click("nav-settings");
+        ui.unfold("timing-and-repeats");
         ui.commit("switch-tie-effective-speed-to-character-speed", "false");
         ui.click("link-group-size");
         assert!(ui.has("Set Group size to Random to use this"));
@@ -104,6 +105,7 @@ fn sends_per_group_says_when_you_can_type_as_the_lock_has_it() {
         settings.playback.lock_input_during_group_playback = false;
         let (mut ui, _recorder) = Ui::app_with_settings(settings);
         ui.click("nav-settings");
+        ui.unfold("timing-and-repeats");
         assert!(ui.has("type along from the first send"), "{}", ui.html());
         assert!(!ui.has("before the answer box opens"));
         ui.commit("switch-lock-typing-while-sending", "true");
@@ -122,6 +124,7 @@ fn a_number_committed_out_of_bounds_shows_where_it_landed() {
         settings.playback.group_pause_sec = cw_core::GROUP_PAUSE_MAX_SEC;
         let (mut ui, _recorder) = Ui::app_with_settings(settings);
         ui.click("nav-settings");
+        ui.unfold("timing-and-repeats");
         let field = "number-pause-after-each-group";
         let _ = ui.take_work();
         ui.type_into(field, "999");
@@ -234,6 +237,7 @@ fn a_fraction_typed_into_a_whole_number_rounds() {
     run(|| async {
         let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
         ui.click("nav-settings");
+        ui.unfold("timing-and-repeats");
         ui.commit("number-groups-per-session", "2.9");
         ui.commit("number-countdown-before-the-first-group", "2.6");
         ui.commit("to-group-size", "4.7");
@@ -465,11 +469,13 @@ fn the_practice_pad_shows_what_was_keyed_until_settings_is_left() {
     run(|| async {
         let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
         ui.click("nav-settings");
+        ui.unfold("key-and-paddles");
         tap_dits(&mut ui, "seg-iambic-a", 2).await;
         assert!(ui.has(">EE<"), "{}", ui.html());
         ui.click("nav-practice");
         tap_dits(&mut ui, "btn-start-training", 1).await;
         ui.click("nav-settings");
+        ui.unfold("key-and-paddles");
         assert!(!ui.has(">EE<") && !ui.has(">E<"), "{}", ui.html());
         assert!(ui.has("· −"));
     });
@@ -485,6 +491,7 @@ fn swapping_the_paddles_under_a_held_key_leaves_none_down() {
         use dioxus::prelude::{Code, Key};
         let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
         ui.click("nav-settings");
+        ui.unfold("key-and-paddles");
         let bracket = Key::Character("[".into());
         let on = "seg-iambic-a";
         ui.press_key(on, bracket.clone(), Code::BracketLeft);
@@ -507,6 +514,8 @@ fn a_slider_tick_redraws_its_own_card_only() {
     run(|| async {
         let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
         ui.click("nav-settings");
+        ui.unfold("key-and-paddles");
+        ui.unfold("keying-envelope");
         ui.advance(50).await;
         for (control, most) in [
             ("more-slider-qrn-intensity", 10),
@@ -817,6 +826,7 @@ fn any_change_to_what_a_preset_set_shows_the_settings_as_your_own() {
 
         let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
         ui.click("nav-settings");
+        ui.unfold("timing-and-repeats");
         ui.commit("select-experience", "expert");
         ui.commit("field-level", "20");
         ui.commit("number-pause-after-each-group", "2");
@@ -1224,10 +1234,7 @@ fn the_band_card_sets_the_callers_habits_in_a_contest() {
         let (mut ui, _recorder) = Ui::app_with_settings(crate::testing::contest_settings());
         ui.click("nav-settings");
         assert!(ui.has("Caller habits"));
-        assert!(
-            ui.has("Stations, callers"),
-            "the card note names the habits"
-        );
+        assert!(ui.has("easy habits"), "the card note says how they are set");
         assert!(ui.input_tag("habits-easy").contains("active"));
         for said in [
             "Easy: plain digits, nobody slips, and callers slow down for you",
@@ -1295,7 +1302,6 @@ fn flutter_is_a_band_switch_in_contest_mode() {
         // How many is a slider of its own, idle while flutter is off.
         assert!(ui.input_tag("odds-flutter").contains("disabled"));
         assert!(ui.has(r#"<span class="slider-value">30%</span>"#));
-        assert!(ui.has("Stations, callers&#39; habits, fading and flutter"));
         // It sits on the Band card, after the fading.
         let html = ui.html();
         let fading = html.find("QSB fading").expect("the fading");
@@ -1303,7 +1309,9 @@ fn flutter_is_a_band_switch_in_contest_mode() {
         let statics = html.find("QRN static").expect("the static");
         assert!(fading < switch && switch < statics);
 
+        assert!(!ui.has("Flutter ·") && !ui.has("flutter ·"));
         ui.commit("switch-flutter", "true");
+        assert!(ui.has("lutter ·"), "the card note says it is on");
         assert!(ui.stored_settings().await.contest.contest_flutter);
         assert!(!ui.input_tag("odds-flutter").contains("disabled"));
         ui.type_into("odds-flutter", "60");
@@ -1622,6 +1630,8 @@ fn the_word_space_and_a_timeout_of_zero_say_what_they_do() {
     run(|| async {
         let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
         ui.click("nav-settings");
+        ui.unfold("sending-style");
+        ui.unfold("timing-and-repeats");
         assert!(ui.shows("number-word-space"));
         assert!(ui.has("1× is standard, 2× twice as long, 0.5× half."));
         assert!(ui.has("; at 0 it never does."));
@@ -1665,6 +1675,7 @@ fn a_cards_reset_can_be_undone() {
         assert!(ui.input_tag("contest-cq-ww").contains("active"));
 
         // A card already at its defaults has nothing to undo.
+        ui.unfold("keying-envelope");
         ui.click("reset-keying-envelope");
         assert!(!ui.shows("toast-undo"));
     });
@@ -1980,6 +1991,176 @@ fn every_settings_card_says_what_its_options_do() {
     });
 }
 
+/// The less used options of a topic are folded on the card of that topic,
+/// under a row that says how they are set, and keeps saying it as they
+/// move; the ones set often stay out on the card. Each control is looked
+/// for between its own card's title and the next card's, so none can end up
+/// on a card it does not belong to.
+#[test]
+fn the_less_used_options_fold_on_their_own_cards_and_say_how_they_are_set() {
+    run(|| async {
+        let (mut ui, _recorder) = Ui::app();
+        ui.click("nav-settings");
+        // The markup of one card, from its title to the next card's.
+        let card = |ui: &Ui, title: &str| -> String {
+            ui.html()
+                .split(&format!("class=\"card-title\">{title}<"))
+                .nth(1)
+                .and_then(|rest| rest.split("class=\"card-title\">").next())
+                .unwrap_or_default()
+                .to_string()
+        };
+        for (title, out, fold, set, folded) in [
+            (
+                "Speed",
+                &[
+                    "from-character-speed",
+                    "switch-tie-effective-speed-to-character-speed",
+                    "switch-adapt-speed-to-me",
+                ][..],
+                "sending-style",
+                "fists 35%, word space 1×",
+                &["slider-operator-fists", "number-word-space"][..],
+            ),
+            (
+                "Session shape",
+                &[
+                    "number-groups-per-session",
+                    "from-group-size",
+                    "switch-adapt-group-size-to-me",
+                ],
+                "timing-and-repeats",
+                "10 s timeout, sent once",
+                &[
+                    "number-answer-timeout",
+                    "number-pause-after-each-group",
+                    "number-countdown-before-the-first-group",
+                    "fixed-sends-per-group",
+                    "switch-lock-typing-while-sending",
+                ],
+            ),
+            (
+                "Session shape",
+                &["number-groups-per-session"],
+                "key-and-paddles",
+                "Iambic B, 20 WPM",
+                &[
+                    "seg-ultimatic",
+                    "number-key-speed",
+                    "paddle-practice",
+                    "switch-swap-and-paddles",
+                    "switch-paddles-on-the-keys-right-of-p",
+                ],
+            ),
+            (
+                "Auto level",
+                &["switch-adjust-the-level-for-me"],
+                "when-it-moves",
+                "at 90%, up after 2, down after 1",
+                &[
+                    "number-accuracy-threshold",
+                    "number-sessions-above-to-level-up",
+                    "number-sessions-below-to-level-down",
+                ],
+            ),
+        ] {
+            let held = |ui: &Ui, id: &str| card(ui, title).contains(&format!("id=\"{id}\""));
+            for id in out {
+                assert!(held(&ui, id), "{id} is not out on {title}");
+            }
+            assert!(card(&ui, title).contains(set), "{title}: no {set:?}");
+            for id in folded {
+                assert!(!ui.shows(id), "{id} is not folded away");
+            }
+            ui.unfold(fold);
+            for id in folded {
+                assert!(held(&ui, id), "{id} is not on {title}: {}", ui.html());
+            }
+        }
+
+        // Each row follows what is set under it.
+        ui.type_into("slider-operator-fists", "0.5");
+        ui.commit("number-word-space", "1.5");
+        assert!(ui.has("fists 50%, word space 1.5×"), "{}", ui.html());
+        ui.commit("number-answer-timeout", "0");
+        ui.commit("number-pause-after-each-group", "1.5");
+        ui.commit("fixed-sends-per-group", "2");
+        ui.commit("switch-lock-typing-while-sending", "true");
+        assert!(
+            ui.has("no timeout, 1.5 s pause, sent 2×, typing locked"),
+            "{}",
+            ui.html()
+        );
+        ui.click("link-sends-per-group");
+        assert!(ui.has("sent 2–3×"), "{}", ui.html());
+        ui.click("seg-ultimatic");
+        ui.commit("number-key-speed", "25");
+        ui.commit("switch-swap-and-paddles", "true");
+        assert!(ui.has("Ultimatic, 25 WPM, paddles swapped"));
+        ui.click("seg-straight");
+        assert!(ui.has(">Straight, 25 WPM<"), "a straight key has none");
+        ui.commit("number-accuracy-threshold", "85");
+        ui.commit("number-sessions-above-to-level-up", "0");
+        ui.commit("number-sessions-below-to-level-down", "3");
+        assert!(ui.has("at 85%, never up, down after 3"), "{}", ui.html());
+    });
+}
+
+/// The band and the keying envelope start folded while they are as they
+/// shipped, and say how they are set. Once the learner has set one it
+/// starts open, and so does the band in Contest mode, where a run is worked
+/// on it. Folded away while its preview plays, the band stops it, as its
+/// Stop is folded with it.
+#[test]
+fn the_band_and_the_envelope_start_open_for_whoever_has_set_them() {
+    run(|| async {
+        let (mut ui, recorder) = Ui::app();
+        ui.click("nav-settings");
+        assert!(!ui.shows("slider-filter-width") && !ui.shows("slider-rise-time"));
+        assert!(ui.has("Fading, static and noise · 300 Hz filter"));
+        ui.unfold("band-conditions");
+        ui.unfold("keying-envelope");
+        ui.commit("switch-qsb-fading", "false");
+        ui.commit("switch-qrn-static", "false");
+        assert!(ui.has(">Noise · 300 Hz filter<"), "{}", ui.html());
+        ui.commit("switch-band-noise", "false");
+        ui.commit("fixed-stations-calling", "3");
+        assert!(ui.has(">A quiet band · 3 stations · 300 Hz filter<"));
+
+        ui.click("btn-band-preview");
+        assert!(ui.run_until(20_000, |_| !recorder.texts().is_empty()).await);
+        ui.click("head-band-conditions");
+        assert!(!ui.shows("btn-band-stop"));
+        let sent = recorder.texts().len();
+        ui.advance(5_000).await;
+        assert_eq!(recorder.texts().len(), sent, "the preview went on unseen");
+
+        ui.click("nav-practice");
+        ui.click("nav-settings");
+        assert!(ui.shows("slider-filter-width"), "the band was set");
+        assert!(!ui.shows("slider-rise-time"), "the envelope was not");
+        ui.click("reset-band-conditions");
+        assert!(ui.shows("slider-filter-width"), "its reset folds nothing");
+        ui.click("nav-practice");
+        ui.click("nav-settings");
+        assert!(!ui.shows("slider-filter-width"), "it is as it shipped");
+        // Picking Contest opens the band there and then, and leaves it as
+        // it is folded after.
+        ui.click("seg-contest");
+        assert!(ui.shows("slider-filter-width"), "a run is worked on it");
+        ui.click("head-band-conditions");
+        ui.commit("number-minutes-per-run", "15");
+        assert!(!ui.shows("slider-filter-width"), "it was folded by hand");
+
+        let mut contest = cw_core::TrainingSettings::default();
+        contest.curriculum.char_set_mode = CharSetMode::Contest;
+        let (mut ui, _recorder) = Ui::app_with_settings(contest);
+        ui.click("nav-settings");
+        assert!(ui.shows("slider-filter-width"), "{}", ui.html());
+        assert!(ui.has("easy habits · 300 Hz filter"), "{}", ui.html());
+    });
+}
+
 /// The Character set card counts every character in play: as it ships, two
 /// letters and two digits, which it said were two.
 #[test]
@@ -2006,6 +2187,8 @@ fn the_cards_there_is_least_call_for_start_folded_and_open_from_their_heads() {
         let (mut ui, _recorder) = Ui::app();
         ui.click("nav-settings");
         for (card, held) in [
+            ("band-conditions", "slider-filter-width"),
+            ("keying-envelope", "slider-rise-time"),
             ("recognition", "number-fast-under"),
             ("character-sampling", "number-error-weight-strength"),
             ("display", "btn-check-display"),
@@ -2045,7 +2228,7 @@ fn the_cards_there_is_least_call_for_start_folded_and_open_from_their_heads() {
             "the head does not fold the card"
         );
         // The cards in daily use are open as they were.
-        assert!(ui.shows("slider-filter-width"), "the band card is open");
+        assert!(ui.shows("from-character-speed"), "the speed card is open");
     });
 }
 
@@ -2064,10 +2247,9 @@ fn card_titles(ui: &Ui) -> Vec<String> {
 }
 
 /// Settings runs from what a learner sets first to what there is least
-/// call for: the cards the guided setup walks through, in the order it
-/// visits them, then the band and the keying envelope, the most there is
-/// to set, then the cards that start folded, so no open card sits among
-/// folded ones. A contest has its station after its character set, and no
+/// call for: the open cards, then the ones that fold whole, the band and
+/// the keying envelope first, the most there is to set, so no open card
+/// sits among folded ones. A contest has its station after its character set, and no
 /// preset or level to move.
 #[test]
 fn settings_run_from_what_is_set_first_to_what_there_is_least_call_for() {
@@ -2083,9 +2265,9 @@ fn settings_run_from_what_is_set_first_to_what_there_is_least_call_for() {
                 "Session shape",
                 "Tone & volume",
                 "Auto level",
+                // Folded.
                 "Band conditions",
                 "Keying envelope",
-                // Folded.
                 "Character sampling",
                 "Recognition",
                 "Display",
@@ -2106,9 +2288,9 @@ fn settings_run_from_what_is_set_first_to_what_there_is_least_call_for() {
                 "Speed",
                 "Session shape",
                 "Tone & volume",
+                // Open, as a run is worked on it, then folded.
                 "Band conditions",
                 "Keying envelope",
-                // Folded.
                 "Character sampling",
                 "Recognition",
                 "Display",
