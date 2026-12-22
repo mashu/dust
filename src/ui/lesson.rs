@@ -157,12 +157,16 @@ pub fn LessonView(
     sounding: bool,
     /// The letter the next lesson would add, while there is one.
     adds: Option<char>,
+    /// The letters practice starts on, while a lesson has it start where it
+    /// left off.
+    starts_on: Option<Vec<char>>,
     on_letter: EventHandler<char>,
     on_delete: EventHandler<()>,
     on_hear: EventHandler<()>,
     on_next: EventHandler<()>,
     on_again: EventHandler<()>,
     on_add: EventHandler<()>,
+    on_standard: EventHandler<()>,
     on_leave: EventHandler<()>,
 ) -> Element {
     // Where the cursor goes as the lesson goes on: to Next while there is
@@ -213,7 +217,7 @@ pub fn LessonView(
             if let Some(task) = lesson.task().cloned() {
                 TaskCard { lesson, task, sounding, on_letter, on_delete, on_hear, on_next }
             } else {
-                ResultCard { lesson, adds, on_again, on_add, on_leave }
+                ResultCard { lesson, adds, starts_on, on_again, on_add, on_standard, on_leave }
             }
         }
     }
@@ -368,13 +372,15 @@ fn LessonSlots(sent: String, typed: String, answered: bool) -> Element {
     }
 }
 
-/// How the lesson went, the groups missed, and where to next.
+/// How the lesson went, where to next, and the groups missed.
 #[component]
 fn ResultCard(
     lesson: Lesson,
     adds: Option<char>,
+    starts_on: Option<Vec<char>>,
     on_again: EventHandler<()>,
     on_add: EventHandler<()>,
+    on_standard: EventHandler<()>,
     on_leave: EventHandler<()>,
 ) -> Element {
     let (right, of) = (lesson.right(), lesson.copied().len());
@@ -434,6 +440,24 @@ fn ResultCard(
                 "Practice"
             }
         }
+        // What practice is like from here, by the button that leads there.
+        if let Some(letters) = starts_on {
+            div { class: "lesson-start",
+                p { id: "lesson-start", class: "muted hint",
+                    "Practice now starts from here: {named(&letters)}, two at a time, slow and without noise. More speed and band noise are in Settings, for later."
+                }
+                button {
+                    id: control_id("btn", "use standard settings"),
+                    class: "btn btn-secondary btn-sm",
+                    onclick: move |_| on_standard.call(()),
+                    "Use standard settings"
+                }
+            }
+        } else {
+            p { class: "muted hint",
+                "Nothing here is kept, and your settings are as they were. Practice runs on those: the ? at the top shows you round it."
+            }
+        }
         if !missed.is_empty() {
             div { class: "card stack-sm",
                 p { class: "field-label", style: "margin: 0;", "What was sent, over what you typed" }
@@ -441,9 +465,6 @@ fn ResultCard(
                     GroupResultRow { key: "{index}", index, group }
                 }
             }
-        }
-        p { class: "muted hint",
-            "Nothing here is kept, and your settings are as they were. Practice runs on those: the ? at the top shows you round it."
         }
     }
 }
@@ -518,15 +539,20 @@ mod tests {
         ui.click("btn-next");
     }
 
+    /// The rest of the lesson, every answer right.
+    async fn finish(ui: &mut Ui) {
+        while task(ui).is_some() {
+            answer(ui, true).await;
+        }
+    }
+
     /// The whole lesson, by the buttons alone: each letter shown and sent,
     /// then one at a time to tell apart, then two and three together, each
-    /// task sent once by itself, and how it went. Nothing of it is kept, and
-    /// the settings are as they were.
+    /// task sent once by itself, and how it went. Nothing of it is kept.
     #[test]
     fn a_first_lesson_goes_from_one_letter_to_three_and_keeps_nothing() {
         run(|| async {
             let (mut ui, recorder) = in_the_lesson();
-            let before = ui.with_app(|ctx| ctx.settings.peek().clone());
             let mut asked = Vec::new();
             for part in ["New letters"; 2]
                 .into_iter()
@@ -554,7 +580,94 @@ mod tests {
             assert_eq!(ui.screen(), "home");
             assert!(ui.shows("btn-start-training"), "{}", ui.html());
             assert!(ui.store.load_sessions().is_empty(), "it was kept");
-            assert_eq!(ui.with_app(|ctx| ctx.settings.peek().clone()), before);
+        });
+    }
+
+    /// Practice starts where the lesson left off, from the moment it is over:
+    /// its letters in twos, at its speed, on a clear band. It says so, and
+    /// the app closed there and then opens on it.
+    #[test]
+    fn practice_starts_where_the_lesson_left_off() {
+        run(|| async {
+            let (mut ui, _recorder) = in_the_lesson();
+            let shipped = ui.with_app(|ctx| ctx.settings.peek().clone());
+            for _ in 0..15 {
+                answer(&mut ui, true).await;
+            }
+            assert_eq!(ui.with_app(|ctx| ctx.settings.peek().clone()), shipped);
+            answer(&mut ui, true).await;
+            assert!(
+                ui.has("Practice now starts from here: K and M,"),
+                "{}",
+                ui.html()
+            );
+            assert!(!ui.has("your settings are as they were"), "{}", ui.html());
+
+            // One letter more, and practice has it too.
+            ui.click("btn-add-a-letter");
+            finish(&mut ui).await;
+            assert!(ui.has("from here: K, M and U,"), "{}", ui.html());
+
+            let stored = ui.stored_settings().await;
+            let store = ui.store.clone();
+            drop(ui);
+            let (mut ui, recorder) = Ui::launch(store);
+            assert_eq!(ui.with_app(|ctx| ctx.settings.peek().clone()), stored);
+            for shown in ["Level 2", ">15<", "20 × 2<"] {
+                assert!(ui.has(shown), "{shown}: {}", ui.html());
+            }
+            ui.click("btn-start-training");
+            let sent = |_: &Ui| !recorder.voices().is_empty();
+            assert!(ui.run_until(20_000, sent).await, "nothing was sent");
+            let voice = recorder.voices()[0];
+            assert_eq!((voice.char_wpm, voice.effective_wpm), (15.0, 10.0));
+            assert_eq!(voice.tone_hz, 600.0);
+            let group = recorder.texts().swap_remove(0);
+            assert_eq!(group.trim().len(), 2, "{group}");
+            assert!(group.trim().chars().all(|ch| "KMU".contains(ch)), "{group}");
+        });
+    }
+
+    /// The standard settings are a press away, and once asked for they stay,
+    /// whatever lesson is taken after.
+    #[test]
+    fn the_standard_settings_can_be_had_instead() {
+        run(|| async {
+            let (mut ui, _recorder) = in_the_lesson();
+            let shipped = ui.with_app(|ctx| ctx.settings.peek().clone());
+            finish(&mut ui).await;
+            assert_ne!(ui.with_app(|ctx| ctx.settings.peek().clone()), shipped);
+            ui.click("btn-use-standard-settings");
+            assert!(!ui.shows("btn-use-standard-settings"), "{}", ui.html());
+            assert!(ui.has("your settings are as they were"), "{}", ui.html());
+            assert_eq!(ui.with_app(|ctx| ctx.settings.peek().clone()), shipped);
+            ui.click("btn-again");
+            finish(&mut ui).await;
+            assert_eq!(ui.with_app(|ctx| ctx.settings.peek().clone()), shipped);
+        });
+    }
+
+    /// Whoever has practised, or has set for themselves what the lesson
+    /// would, keeps their settings to the last one.
+    #[test]
+    fn a_lesson_leaves_settings_in_use_alone() {
+        run(|| async {
+            let mut chosen = TrainingSettings::default();
+            chosen.band.noise_enabled = false;
+            let practised = [stored_session("2026-10-01", &[("KM", "KM")])];
+            for (settings, history) in [
+                (TrainingSettings::default(), &practised[..]),
+                (chosen, &[][..]),
+            ] {
+                let (mut ui, _recorder) = Ui::app_with_history(settings, history);
+                let before = ui.with_app(|ctx| ctx.settings.peek().clone());
+                ui.click("btn-listen-to-letters");
+                ui.click("btn-first-lesson");
+                finish(&mut ui).await;
+                assert_eq!(ui.with_app(|ctx| ctx.settings.peek().clone()), before);
+                assert!(ui.has("your settings are as they were"), "{}", ui.html());
+                assert!(!ui.shows("btn-use-standard-settings"), "{}", ui.html());
+            }
         });
     }
 
@@ -689,17 +802,13 @@ mod tests {
 
             ui.click("btn-again");
             assert_eq!(task(&mut ui), Some(LessonTask::Meet('K')));
-            while task(&mut ui).is_some() {
-                answer(&mut ui, true).await;
-            }
+            finish(&mut ui).await;
             assert!(ui.input_tag("btn-add-a-letter").contains("btn-primary"));
             for letter in ['U', 'R', 'E'] {
                 assert!(ui.has(&format!("the next letter, {letter}")), "{letter}");
                 ui.click("btn-add-a-letter");
                 assert_eq!(task(&mut ui), Some(LessonTask::Meet(letter)));
-                while task(&mut ui).is_some() {
-                    answer(&mut ui, true).await;
-                }
+                finish(&mut ui).await;
             }
             assert!(!ui.shows("btn-add-a-letter"), "past what a lesson holds");
             assert!(ui.input_tag("btn-practice").contains("btn-primary"));

@@ -2,11 +2,13 @@
 //! what is sent when.
 //!
 //! It plays as a preview does, not as a session: nothing it asks is timed,
-//! kept or counted, and the learner's settings are neither used, their
-//! volume aside, nor changed.
+//! kept or counted, and the learner's settings are not used, their volume
+//! aside. Once it is over it leaves practice to start where it left off, for
+//! a learner who has not practised yet nor chosen otherwise.
 
 use cw_core::{
     LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonTask, SplitMix64, lesson_letters,
+    start_as_shipped, start_from_lesson,
 };
 use dioxus::prelude::*;
 
@@ -112,8 +114,41 @@ pub fn next(ctx: AppCtx) {
         })
     });
     if went_on {
+        if lesson.peek().as_ref().is_some_and(|on| on.task().is_none()) {
+            ease_practice(ctx);
+        }
         send(ctx, BEFORE_SEND_MS);
     }
+}
+
+/// Have practice start where the lesson just over left off: the settings as
+/// they ship would follow two slow, clean letters with digits, twice the
+/// speed and a band of noise. As the lesson ends, and not as it is left, so
+/// that an app closed on its last screen opens on it too.
+///
+/// Before a first session only, as after one the level is practice's own to
+/// move, and only over settings nobody has chosen ([`start_from_lesson`]).
+fn ease_practice(ctx: AppCtx) {
+    if *ctx.standard_start.peek() || !ctx.sessions.peek().is_empty() {
+        return;
+    }
+    let letters = {
+        let lesson = ctx.lesson.peek();
+        lesson.as_ref().map(|on| on.letters().to_vec())
+    };
+    let mut start = ctx.settings.peek().clone();
+    if start_from_lesson(&mut start, &letters.unwrap_or_default()) {
+        let mut settings = ctx.settings;
+        settings.set(start);
+    }
+}
+
+/// Practice on its standard settings after all, and left on them by every
+/// lesson from here on.
+pub fn use_standard_start(ctx: AppCtx) {
+    let (mut settings, mut standard_start) = (ctx.settings, ctx.standard_start);
+    start_as_shipped(&mut settings.write());
+    standard_start.set(true);
 }
 
 /// Take back the last letter of an answer not whole yet.

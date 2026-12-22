@@ -430,6 +430,7 @@ fn LessonRoute() -> Element {
     let on_next = use_callback(move |()| lesson_runtime::next(ctx));
     let on_again = use_callback(move |()| lesson_runtime::again(ctx));
     let on_add = use_callback(move |()| lesson_runtime::add_letter(ctx));
+    let on_standard = use_callback(move |()| lesson_runtime::use_standard_start(ctx));
     let on_leave = use_callback(move |()| ctx.go_to(Screen::Home));
     use_preview_stop_when_hidden(ctx, LESSON_HIDDEN);
     let Some(lesson) = ctx.lesson.read().clone() else {
@@ -440,12 +441,14 @@ fn LessonRoute() -> Element {
             lesson,
             sounding: ctx.preview.read().is_lesson(),
             adds: lesson_runtime::letter_to_add(ctx),
+            starts_on: cw_core::starts_from_lesson(&ctx.settings.read()),
             on_letter,
             on_delete,
             on_hear,
             on_next,
             on_again,
             on_add,
+            on_standard,
             on_leave,
         }
     }

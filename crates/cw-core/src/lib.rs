@@ -92,6 +92,7 @@ pub use keyer::{
 };
 pub use lesson::{
     LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonTask, lesson_letters, lesson_settings,
+    start_as_shipped, start_from_lesson, starts_from_lesson,
 };
 pub use machine::{
     AUTO_CONFIRM_DELAY_MS, AnswerClose, GroupSource, SessionEffect, SessionEvent, SessionMachine,

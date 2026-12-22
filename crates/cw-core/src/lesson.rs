@@ -7,13 +7,18 @@
 //! its answer, and can be heard again as often as it takes.
 //!
 //! It is no session: nothing of it is scored, kept, or counted towards a
-//! level, and it runs on a sound of its own ([`lesson_settings`]), so the
-//! learner's settings are as they were when it ends.
+//! level, and it runs on a sound of its own ([`lesson_settings`]), whatever
+//! the learner's settings. Practice as it ships is a good deal harder, so a
+//! lesson that is over can have it start where the lesson left off
+//! ([`start_from_lesson`]), as long as those settings are nobody's choice
+//! yet.
 
 use crate::morse::{LCWO_SEQUENCE, morse_for};
 use crate::rng::Rng;
 use crate::session::GroupResult;
-use crate::settings::{RangeSetting, TrainingSettings, VOLUME_MAX};
+use crate::settings::{
+    CharSetMode, Experience, RangeSetting, TrainingSettings, VOLUME_MAX, compute_char_pool,
+};
 
 /// How many letters the first lesson teaches.
 pub const LESSON_LETTERS_FIRST: usize = 2;
@@ -295,11 +300,18 @@ pub fn lesson_letters(settings: &TrainingSettings, count: usize) -> Vec<char> {
     letters
 }
 
-/// What a lesson is sent with: one speed, one pitch and one strength, keyed
-/// as a keyer keys, with nothing on the band but the letters. Of the
-/// learner's own settings, `own`, only the volume carries over.
+/// What a lesson is sent with. Of the learner's own settings, `own`, only
+/// the volume carries over.
 pub fn lesson_settings(own: &TrainingSettings) -> TrainingSettings {
     let mut settings = TrainingSettings::default();
+    sound_as_a_lesson(&mut settings);
+    settings.band.master_volume = own.band.master_volume;
+    settings
+}
+
+/// One speed, one pitch and one strength, keyed as a keyer keys, with
+/// nothing on the band but the letters.
+fn sound_as_a_lesson(settings: &mut TrainingSettings) {
     settings.playback.link_char_to_effective = false;
     for (which, value) in [
         (RangeSetting::CharWpm, CHAR_WPM),
@@ -314,8 +326,98 @@ pub fn lesson_settings(own: &TrainingSettings) -> TrainingSettings {
     settings.band.qsb_enabled = false;
     settings.band.qrn_enabled = false;
     settings.band.noise_enabled = false;
-    settings.band.master_volume = own.band.master_volume;
+}
+
+/// Practice as a lesson on `letters` letters leaves it, over the settings as
+/// they ship: those letters, a level each after the first two, in a novice's
+/// groups, sounding as the lesson did.
+fn start_after(letters: usize) -> TrainingSettings {
+    let mut settings = TrainingSettings::default();
+    sound_as_a_lesson(&mut settings);
+    Experience::Novice.apply(&mut settings);
+    settings.set_char_set_mode(CharSetMode::Koch);
+    let past_the_first = letters.saturating_sub(LESSON_LETTERS_FIRST);
+    settings.set_active_level(crate::level::LEVEL_MIN + past_the_first as u32);
     settings
+}
+
+/// Put what [`start_after`] decides as it is in `from`: which characters are
+/// sent, how many together, how fast, and how they sound. The switches that
+/// would have the trainer vary any of it go with it. Every other setting
+/// stays.
+fn put_start(settings: &mut TrainingSettings, from: &TrainingSettings) {
+    let (c, p, b) = (&from.curriculum, &from.playback, &from.band);
+    settings.curriculum.char_set_mode = c.char_set_mode;
+    settings.curriculum.level = c.level;
+    settings.curriculum.min_group_size = c.min_group_size;
+    settings.curriculum.max_group_size = c.max_group_size;
+    settings.curriculum.link_group_size = c.link_group_size;
+    settings.curriculum.adaptive_group_size = c.adaptive_group_size;
+    settings.playback.char_wpm_min = p.char_wpm_min;
+    settings.playback.char_wpm_max = p.char_wpm_max;
+    settings.playback.link_char_wpm = p.link_char_wpm;
+    settings.playback.effective_wpm_min = p.effective_wpm_min;
+    settings.playback.effective_wpm_max = p.effective_wpm_max;
+    settings.playback.link_effective_wpm = p.link_effective_wpm;
+    settings.playback.link_char_to_effective = p.link_char_to_effective;
+    settings.playback.adaptive_speed = p.adaptive_speed;
+    settings.playback.fist_variation = p.fist_variation;
+    settings.band.side_tone_min = b.side_tone_min;
+    settings.band.side_tone_max = b.side_tone_max;
+    settings.band.volume_min = b.volume_min;
+    settings.band.volume_max = b.volume_max;
+    settings.band.link_volume = b.link_volume;
+    settings.band.qsb_enabled = b.qsb_enabled;
+    settings.band.qrn_enabled = b.qrn_enabled;
+    settings.band.noise_enabled = b.noise_enabled;
+    settings.band.stations_min = b.stations_min;
+    settings.band.stations_max = b.stations_max;
+}
+
+/// Whether `settings` hold everything [`put_start`] would put from `from`.
+fn holds_start(settings: &TrainingSettings, from: &TrainingSettings) -> bool {
+    let mut put = settings.clone();
+    put_start(&mut put, from);
+    put == *settings
+}
+
+/// Have practice start where a lesson on `letters` left off. Says whether it
+/// did.
+///
+/// Only settings nobody has chosen are changed: all of what it sets has to
+/// be as it ships, or as a lesson on fewer letters left it. One of them set
+/// by hand, and all of them stay. So do they where the unlock order would
+/// not bring in just these letters, as one that opens on digits.
+pub fn start_from_lesson(settings: &mut TrainingSettings, letters: &[char]) -> bool {
+    let unchosen = holds_start(settings, &TrainingSettings::default())
+        || (LESSON_LETTERS_FIRST..letters.len())
+            .any(|fewer| holds_start(settings, &start_after(fewer)));
+    if !unchosen {
+        return false;
+    }
+    let mut start = settings.clone();
+    put_start(&mut start, &start_after(letters.len()));
+    if compute_char_pool(&start) != letters {
+        return false;
+    }
+    *settings = start;
+    true
+}
+
+/// The letters practice starts on, while it is as a lesson left it
+/// ([`start_from_lesson`]).
+pub fn starts_from_lesson(settings: &TrainingSettings) -> Option<Vec<char>> {
+    (LESSON_LETTERS_FIRST..=LESSON_LETTERS_MAX)
+        .any(|count| holds_start(settings, &start_after(count)))
+        .then(|| compute_char_pool(settings))
+}
+
+/// Put practice back to start as it ships, where a lesson has it start from
+/// what it taught ([`start_from_lesson`]). Every other setting stays.
+pub fn start_as_shipped(settings: &mut TrainingSettings) {
+    if starts_from_lesson(settings).is_some() {
+        put_start(settings, &TrainingSettings::default());
+    }
 }
 
 #[cfg(test)]
@@ -532,5 +634,99 @@ mod tests {
             assert_eq!((voice.tone_hz, voice.volume), (600.0, 1.0));
             assert_eq!((voice.weight, voice.dash_ratio), (1.0, 3.0));
         }
+    }
+
+    /// Practice after a lesson: its letters and no others, in twos, in the
+    /// very voice the lesson had, on the preset the settings screen calls
+    /// Novice. What it does not set stays, the session's length and the
+    /// volume among it.
+    #[test]
+    fn practice_starts_where_the_lesson_left_off() {
+        for (count, level) in [(2, 1), (3, 2), (5, 4)] {
+            let mut own = TrainingSettings::default();
+            own.curriculum.num_groups = 33;
+            own.band.master_volume = 0.4;
+            let letters = lesson_letters(&own, count);
+            let mut settings = own.clone();
+            assert_eq!(starts_from_lesson(&settings), None);
+            assert!(start_from_lesson(&mut settings, &letters));
+            assert_eq!(settings.clone().clamp(), settings, "out of bounds");
+            assert_eq!(compute_char_pool(&settings), letters);
+            assert_eq!(settings.active_level(), level);
+            assert_eq!(starts_from_lesson(&settings), Some(letters));
+            assert_eq!(Experience::of(&settings), Some(Experience::Novice));
+            assert_eq!(settings.curriculum.num_groups, 33);
+            let voice =
+                |settings: &TrainingSettings| resolve_station(settings, &mut SplitMix64::new(9));
+            assert_eq!(voice(&settings), voice(&lesson_settings(&own)));
+            assert!(!settings.band.noise_enabled);
+            assert!(!settings.band.qsb_enabled && !settings.band.qrn_enabled);
+
+            start_as_shipped(&mut settings);
+            assert_eq!(settings, own, "put back whole");
+        }
+    }
+
+    /// Everything the start decides is put, so none of it is left behind
+    /// half done, and what it is recognised by is all of it.
+    #[test]
+    fn a_start_is_put_whole() {
+        for count in LESSON_LETTERS_FIRST..=LESSON_LETTERS_MAX {
+            let mut settings = TrainingSettings::default();
+            put_start(&mut settings, &start_after(count));
+            assert_eq!(settings, start_after(count));
+        }
+    }
+
+    /// A lesson with a letter more moves the start on; one with fewer, taken
+    /// again, does not take it back.
+    #[test]
+    fn a_letter_added_moves_the_start_on_and_never_back() {
+        let mut settings = TrainingSettings::default();
+        assert!(start_from_lesson(&mut settings, &['K', 'M']));
+        assert!(start_from_lesson(&mut settings, &['K', 'M', 'U']));
+        assert_eq!(compute_char_pool(&settings), ['K', 'M', 'U']);
+        let before = settings.clone();
+        assert!(!start_from_lesson(&mut settings, &['K', 'M']));
+        assert_eq!(settings, before);
+    }
+
+    /// One of the settings it would change set by hand, and it changes
+    /// none; nor is a level reached or an order that opens on something
+    /// else than letters lost to it.
+    #[test]
+    fn a_choice_of_the_learners_own_is_left_alone() {
+        type Choice = fn(&mut TrainingSettings);
+        let choices: [Choice; 9] = [
+            |s| s.set_char_set_mode(CharSetMode::Callsign),
+            |s| s.curriculum.level = 7,
+            |s| s.set_range_max(RangeSetting::GroupSize, 5.0),
+            |s| s.set_range_max(RangeSetting::CharWpm, 25.0),
+            |s| s.playback.adaptive_speed = true,
+            |s| s.set_range_min(RangeSetting::SideTone, 500.0),
+            |s| s.band.noise_enabled = false,
+            |s| s.set_range_max(RangeSetting::Stations, 3.0),
+            |s| s.type_sequence("5TKM"),
+        ];
+        for (at, choose) in choices.into_iter().enumerate() {
+            let mut settings = TrainingSettings::default();
+            choose(&mut settings);
+            let before = settings.clone();
+            let letters = lesson_letters(&settings, 2);
+            assert!(!start_from_lesson(&mut settings, &letters), "choice {at}");
+            assert_eq!(settings, before, "choice {at}");
+            start_as_shipped(&mut settings);
+            assert_eq!(settings, before, "choice {at} put back unasked");
+        }
+
+        // An order of letters is no reason not to: it is what was taught.
+        let mut settings = TrainingSettings::default();
+        settings.choose_sequence(SequenceChoice::Preset(PresetId::CwAcademy));
+        assert!(start_from_lesson(&mut settings, &['E', 'T']));
+        assert_eq!(compute_char_pool(&settings), ['E', 'T']);
+        // And a change made since is the learner's own.
+        settings.set_range_min(RangeSetting::CharWpm, 20.0);
+        assert_eq!(starts_from_lesson(&settings), None);
+        assert!(!start_from_lesson(&mut settings, &['E', 'T', 'A']));
     }
 }

@@ -3073,6 +3073,10 @@ h1, h2, h3, .page-title, .listen-glyph, .kpi .value, .fold-head .card-title {
    on a phone. */
 .lesson-actions.three { display: flex; flex-wrap: wrap; }
 .lesson-actions.three .btn { flex: 1 1 9rem; }
+/* What practice starts on, and the way back from it, side by side where
+   there is room. */
+.lesson-start { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.lesson-start .hint { flex: 1 1 16rem; margin: 0; }
 
 /* ==========================================================================
    Guided setup

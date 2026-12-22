@@ -214,6 +214,10 @@ pub struct AppCtx {
     pub tour: Signal<Option<Tour>>,
     /// The first lesson, while its screen is up.
     pub lesson: Signal<Option<Lesson>>,
+    /// The learner has put practice back on its standard settings after a
+    /// lesson had it start from there: no lesson does so again until the
+    /// next launch.
+    pub standard_start: Signal<bool>,
     /// The learner has said, since the app opened, whether they are new to
     /// Morse, or another device has said it for them: Home asks no more
     /// ([`Self::first_launch`]).
@@ -362,6 +366,7 @@ impl AppCtx {
                 entry: ContestEntry::new(),
                 tour: Signal::new(None),
                 lesson: Signal::new(None),
+                standard_start: Signal::new(false),
                 welcomed: Signal::new(false),
                 last_backup: Signal::new(last_backup),
                 notices: Signal::new(notices),
