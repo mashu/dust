@@ -428,8 +428,14 @@ unset pw KEYSTORE_PASSWORD KEY_PASSWORD
 Then, with a JDK that includes `javac` (17 or 21) and a writable SDK:
 
 ```bash
+export DUST_GOOGLE_ANDROID_SYNC=1
 scripts/android-play-bundle.sh
 ```
+
+The variable puts sync through Google Drive in the bundle: one made without
+it shows no sync card, and the script warns of it. Sync then signs in only
+where the Google Cloud project has an Android client for the key Play signs
+the app with ([docs/sync.md](sync.md#setting-up), step 4).
 
 That writes `dist/dust-<version>-android-arm64.aab` (`dev.dust.morse`), prints
 its version code, and lists the native debug symbols packed inside it. It
