@@ -33,8 +33,8 @@ pub struct Missed {
     /// Those copied right but recognised slowly, slowest first, while there
     /// is room for them.
     pub slow: Vec<char>,
-    /// What the missed were taken for, and then what of the session sounds
-    /// most like them.
+    /// What the missed were taken for, and then what sounds most like them:
+    /// characters the session sent, so none the learner has yet to meet.
     pub beside: Vec<char>,
     /// The character and effective speed the session was sent at.
     pub speed: (f64, f64),
@@ -90,7 +90,7 @@ impl Missed {
             .into_iter()
             .filter(|confusion| missed.contains(&confusion.sent))
             .filter_map(|confusion| confusion.typed)
-            .filter(|typed| morse_for(*typed).is_some());
+            .filter(|typed| letters.iter().any(|sent| sent.letter == *typed));
         let mut beside: Vec<char> = Vec::new();
         for ch in taken_for {
             if practised.len() + beside.len() < LETTERS_MAX
@@ -162,11 +162,12 @@ mod tests {
             ("SEK", "IEK"),
             ("UKM", "VKM"),
             ("RKM", "RKM"),
+            ("VIM", "VIM"),
         ]))
         .expect("something missed");
         assert_eq!(missed.missed, ['S', 'U']);
         assert!(missed.slow.is_empty());
-        // What they were taken for, V for every U first: V was never sent.
+        // What they were taken for, V for every U first.
         assert_eq!(missed.beside, ['V', 'H', 'I']);
         assert_eq!(missed.speed, (22.0, 16.0));
         assert_eq!(missed.length, 3);
@@ -185,6 +186,18 @@ mod tests {
         let missed = Missed::in_session(&session(&[("SHMKU", "#####")])).expect("missed");
         assert_eq!(missed.practised().len(), 3);
         assert_eq!(missed.beside.len(), 2);
+    }
+
+    /// A character typed that the session never sent is a slip, or one the
+    /// learner has yet to meet, and the lesson does not spring it on them.
+    #[test]
+    fn a_character_never_sent_is_not_brought_in() {
+        let missed = Missed::in_session(&session(&[("SHK", "XHK"), ("MKH", "MKH")]))
+            .expect("something missed");
+        assert_eq!(missed.practised(), ['S']);
+        assert_eq!(missed.beside.len(), 2);
+        assert!(!missed.beside.contains(&'X'));
+        assert!(missed.beside.contains(&'H'));
     }
 
     #[test]

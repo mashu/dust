@@ -3317,17 +3317,12 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   .train .card { padding-top: 0.6rem; padding-bottom: 0.6rem; }
   .train .progress-head { margin-bottom: 0.5rem; }
   .train .train-groups { margin-top: 0.45rem; gap: 0.45rem; }
-  /* A long group answered keeps to its slot, as a short one does: what was
-     sent, which the top row spells out already, is cut short beside its
-     mark rather than taking a line of its own, and its comparison keeps to
-     two rows. Both rows are laid on one set of columns, so a copied
+  /* A long group answered keeps to its slot, as a short one does: its
+     comparison keeps to two rows. Both rows are laid on one set of columns, so a copied
      character stays under the one sent there however many were typed past
      the end. The columns narrow to fit, down to 10 px, which still holds a
      letter inside its box: 21 fit at 360 px, and past that the two rows
      scroll sideways together, the next column showing at the edge. */
-  .train .group.done > .row-between { flex-wrap: nowrap; }
-  .train .group.done .row { flex-wrap: nowrap; min-width: 0; }
-  .train .group.done .sent { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .train .group.done .comparison {
     display: grid;
     grid-auto-columns: minmax(10px, 21px);

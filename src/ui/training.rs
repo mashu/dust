@@ -419,11 +419,8 @@ fn PreviousCard(idx: usize, sent: String, received: String, reviewing: bool) -> 
             class: if reviewing { "group done review" } else { "group done" },
             div { class: "row-between",
                 span { class: "badge", "{idx + 1}" }
-                div { class: "row", style: "gap: 0.4rem;",
-                    span { class: "sent", "{sent}" }
-                    span { class: if correct { "badge good" } else { "badge bad" },
-                        Icon { name: if correct { IconName::Check } else { IconName::X } }
-                    }
+                span { class: if correct { "badge good" } else { "badge bad" },
+                    Icon { name: if correct { IconName::Check } else { IconName::X } }
                 }
             }
             div { style: "margin-top: 0.5rem;",
@@ -1146,9 +1143,9 @@ mod tests {
 
     /// A session is drawn as the stylesheet's rule for short phones names it
     /// (`styles_tests.rs`): its root is a `.train`, and the group answered a
-    /// `.group.done` with what was sent in its top row beside the mark, then
-    /// its comparison, the sent group over the copy, a box for every
-    /// character typed past the end. A class renamed, or a wrapper put in,
+    /// `.group.done` with its number and the mark in its top row, then its
+    /// comparison, the sent group over the copy, a box for every character
+    /// typed past the end. What was sent is there and nowhere else. A class renamed, or a wrapper put in,
     /// would leave the keypad's last row under the foot of a 360×640 phone.
     #[test]
     fn a_session_is_drawn_as_the_rule_for_short_phones_names_it() {
@@ -1162,10 +1159,8 @@ mod tests {
             ui.press_enter("group-input-0");
             let html = ui.html();
             assert!(html.contains(r#"<div class="stack train">"#), "{html}");
-            let top_row = format!(
-                r#"<div id="group-card-0" class="group done"><div class="row-between"><span class="badge">1</span><div class="row" style="gap: 0.4rem;"><span class="sent">{sent}</span>"#
-            );
-            assert!(html.contains(&top_row), "{html}");
+            let top_row = r#"<div id="group-card-0" class="group done"><div class="row-between"><span class="badge">1</span><span class="badge bad">"#;
+            assert!(html.contains(top_row), "{html}");
             let sent_row: String = sent
                 .chars()
                 .map(|ch| format!(r#"<span class="ch sent-row">{ch}</span>"#))
