@@ -118,11 +118,18 @@ pub(super) fn chip_id(ch: char) -> String {
     }
 }
 
-/// `pattern` as an operator says it: "dah di dah" for K's.
+/// `pattern` as an operator says it: "dah di dah" for K's, and "dah dit" for
+/// N's. A dot is "di", and "dit" where it is the last.
 pub fn spoken(pattern: &str) -> String {
+    let last = pattern.chars().count().saturating_sub(1);
     let said: Vec<&str> = pattern
         .chars()
-        .map(|symbol| if symbol == '.' { "di" } else { "dah" })
+        .enumerate()
+        .map(|(at, symbol)| match symbol {
+            '.' if at == last => "dit",
+            '.' => "di",
+            _ => "dah",
+        })
         .collect();
     said.join(" ")
 }
@@ -476,8 +483,18 @@ pub fn ListenView(
 
 #[cfg(test)]
 mod tests {
-    use super::{CharState, chip_id};
+    use super::{CharState, chip_id, spoken};
     use crate::state::StreamNow;
+
+    /// As operators say it: a dot that ends a character is "dit".
+    #[test]
+    fn a_dot_is_said_dit_where_it_is_the_last() {
+        let said = [".", "-.", "-.-", "...", "--", ""].map(spoken);
+        assert_eq!(
+            said,
+            ["dit", "dah dit", "dah di dah", "di di dit", "dah dah", ""]
+        );
+    }
 
     /// A character is at its brightest only while it is the one heard, and
     /// past, to fade, from the moment it no longer is: an earlier letter
