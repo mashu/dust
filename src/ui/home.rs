@@ -10,7 +10,7 @@ use crate::page::{Caret, focus_by_id};
 use crate::ui::auto_level::AutoLevelCard;
 use crate::ui::figures::History;
 use crate::ui::heatmap::{ActivityHeatmap, Calendar, StreakCard};
-use crate::ui::lesson::LessonCard;
+use crate::ui::lesson::{LessonCard, MeetCard};
 use crate::ui::settings_charset::{pileup_callers, pileup_count};
 use crate::ui::settings_station::{
     CallField, CallReading, NameField, SectionEntry, StateEntry, ZoneField, focus_call_field,
@@ -300,6 +300,11 @@ pub fn Home(
     /// The first lesson, offered until there is a session in the history.
     #[props(default)]
     on_lesson: EventHandler<()>,
+    /// The character a level just brought in, to be met before it comes in a
+    /// group.
+    #[props(default)]
+    meets: Option<char>,
+    #[props(default)] on_meet: EventHandler<()>,
     /// Your callsign, typed into the hero while a contest has none it can
     /// read.
     #[props(default)]
@@ -651,6 +656,9 @@ pub fn Home(
                         }
                     }
                 }
+            }
+            if let Some(character) = meets {
+                MeetCard { character, on_meet }
             }
             StreakCard { status: practice.streak }
             if practice.calendar.is_some() {

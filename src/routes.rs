@@ -8,8 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use cw_core::{
-    CharSetMode, QsoChoice, QsoKind, RagchewLength, SessionEvent, TrainingSettings,
-    compute_char_pool,
+    CharSetMode, Missed, QsoChoice, QsoKind, RagchewLength, SessionEvent, TrainingSettings,
+    compute_char_pool, to_meet,
 };
 use dioxus::prelude::*;
 
@@ -75,6 +75,8 @@ fn HomeRoute() -> Element {
     let on_start = use_callback(move |()| start_session(ctx));
     let on_listen = use_callback(move |()| ctx.go_to(Screen::Listen));
     let on_lesson = use_callback(move |()| lesson_runtime::open(ctx));
+    let on_meet = use_callback(move |()| lesson_runtime::meet(ctx));
+    let meets = use_memo(move || to_meet(&ctx.settings.read(), &ctx.sessions.read()));
     let on_tour = use_callback(move |()| tour::open(ctx));
     let first_launch = use_memo(move || ctx.first_launch());
     // The same setting the Your station card writes, kept the same way.
@@ -99,8 +101,15 @@ fn HomeRoute() -> Element {
         settings.write().contest.set_my_section(&typed);
     });
     // Read from the store, a file on desktop and phones: once for each
-    // move of the settings, not on every redraw of the screen.
-    let progress = use_memo(move || auto_progress(&*ctx.app().store, &ctx.settings.read()));
+    // move of the settings or change of the history, not on every redraw of
+    // the screen.
+    let progress = use_memo(move || {
+        auto_progress(
+            &*ctx.app().store,
+            &ctx.settings.read(),
+            &ctx.sessions.read(),
+        )
+    });
     use_warm_sampler(ctx);
     // What Home shows of the history: once for each change to it, and each
     // day, read from what the screens share of it; the screen opened again
@@ -120,9 +129,11 @@ fn HomeRoute() -> Element {
             practice: practice(),
             pool: compute_char_pool(&settings).into_iter().collect::<String>(),
             auto_progress: progress(),
+            meets: meets().map(|(character, _)| character),
             on_start,
             on_listen,
             on_lesson,
+            on_meet,
             on_call,
             on_name,
             on_state,
@@ -454,7 +465,8 @@ fn LessonRoute() -> Element {
     let on_again = use_callback(move |()| lesson_runtime::again(ctx));
     let on_add = use_callback(move |()| lesson_runtime::add_letter(ctx));
     let on_standard = use_callback(move |()| lesson_runtime::use_standard_start(ctx));
-    let on_leave = use_callback(move |()| ctx.go_to(Screen::Home));
+    let on_leave = use_callback(move |()| lesson_runtime::leave(ctx));
+    let on_train = use_callback(move |()| start_session(ctx));
     use_preview_stop_when_hidden(ctx, LESSON_HIDDEN);
     let Some(lesson) = ctx.lesson.read().clone() else {
         return rsx! {};
@@ -473,6 +485,7 @@ fn LessonRoute() -> Element {
             on_add,
             on_standard,
             on_leave,
+            on_train,
         }
     }
 }
@@ -506,6 +519,7 @@ fn TrainingRoute() -> Element {
                 focused: view.focused,
                 total: view.sent.len(),
                 playing: view.playing,
+                reviewing: view.reviewing,
                 open,
                 repeat_total: view.repeat_total,
                 repeat_done: view.repeat_done,
@@ -519,6 +533,7 @@ fn TrainingRoute() -> Element {
                 confirmed: view.confirmed,
                 focused: view.focused,
                 playing: view.playing,
+                reviewing: view.reviewing,
                 locked: view.locked,
                 repeat_total: view.repeat_total,
                 repeat_done: view.repeat_done,
@@ -548,6 +563,12 @@ fn ResultsRoute() -> Element {
     let history = use_history(ctx);
     let on_again = use_callback(move |()| start_session(ctx));
     let on_home = use_callback(move |()| ctx.go_to(Screen::Home));
+    let on_meet = use_callback(move |()| lesson_runtime::meet(ctx));
+    let on_missed = use_callback(move |missed: Missed| {
+        lesson_runtime::practise_missed(ctx, &missed);
+    });
+    // The character a rise just brought in, by the level it is at now.
+    let meets = use_memo(move || to_meet(&ctx.settings.read(), &ctx.sessions.read()));
     // Stored at once, as a setting changed off the settings screen is.
     let on_unlock = use_callback(move |()| {
         let mut settings = ctx.settings;
@@ -577,6 +598,9 @@ fn ResultsRoute() -> Element {
                 .playback
                 .lock_input_during_group_playback
                 .then_some(on_unlock),
+            meets: meets().map(|(character, _)| character),
+            on_meet,
+            on_missed,
             on_again,
             on_home,
         }

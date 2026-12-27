@@ -19,6 +19,11 @@ pub const AUTO_CONFIRM_DELAY_MS: u32 = 300;
 /// One step of the count down before the first group, or after Resume.
 pub const COUNTDOWN_STEP_MS: u32 = 1_000;
 
+/// How long the answer to a missed group is shown before the group is sent
+/// once more ([`SessionPhase::Review`]): time to find what went wrong, so
+/// the ear knows what to listen for.
+pub const REVIEW_READ_MS: u32 = 1_000;
+
 /// How many times a group is sent again for a send some of whose
 /// characters went unheard. Past that, such a send counts as heard: a
 /// stream that kept skipping would send the group for ever, and with
@@ -161,6 +166,9 @@ enum PhaseTimer {
     /// The pause before a group whose first send went in part unheard goes
     /// out again from the start.
     Again,
+    /// The time to read the answer to a missed group before it is sent once
+    /// more.
+    Review,
 }
 
 /// What a paused session goes on with once it is resumed.
@@ -174,7 +182,9 @@ enum Resume {
 
 /// How long after a group starts an empty Enter is taken for one meant for
 /// the group before it — a key held down and repeating, or a second press
-/// that lands after the short gap between groups — rather than a skip.
+/// that lands after the short gap between groups — rather than a skip. So is
+/// one this soon after a missed group is shown: the answer closed by itself
+/// as it was pressed.
 pub const EMPTY_CONFIRM_GUARD_MS: u64 = 600;
 
 /// An answer that reached its group's length, waiting a moment in case the
@@ -214,6 +224,12 @@ pub struct SessionMachine<S> {
     /// The send in flight as it started: where its characters fall, what a
     /// skip in it is weighed against. None before it says so.
     sending: Option<SendStart>,
+    /// Since when the missed group just answered is shown.
+    review_from: MonoMs,
+    /// The last group sent once more to be reviewed. What its sends say from
+    /// then on is said of that send, and changes nothing of how the group
+    /// was timed.
+    reviewed: Option<usize>,
 }
 
 impl<S: GroupSource> SessionMachine<S> {
@@ -245,6 +261,8 @@ impl<S: GroupSource> SessionMachine<S> {
             resume: None,
             missed: false,
             sending: None,
+            review_from: now,
+            reviewed: None,
         };
         let effects = if countdown == 0 {
             machine.begin_group(0, now)
@@ -349,7 +367,11 @@ impl<S: GroupSource> SessionMachine<S> {
         match event {
             SessionEvent::Abort => self.end(false),
             SessionEvent::PlaybackStopped { index } => {
-                if self.playing_index() != Some(index) {
+                let review = SessionPhase::Review {
+                    index,
+                    sounding: true,
+                };
+                if self.playing_index() != Some(index) && self.phase() != review {
                     return Vec::new();
                 }
                 self.pause(PauseWhy::Sound, now)
@@ -362,6 +384,12 @@ impl<S: GroupSource> SessionMachine<S> {
                     self.missed = false;
                     self.sending = Some(start);
                 }
+                Vec::new()
+            }
+            // Of the send that reviews a group, not one it was copied from.
+            SessionEvent::PlaybackMissed { index, .. } | SessionEvent::PlaybackHeldUp { index }
+                if self.reviewed == Some(index) =>
+            {
                 Vec::new()
             }
             SessionEvent::PlaybackMissed {
@@ -401,6 +429,7 @@ impl<S: GroupSource> SessionMachine<S> {
             }
             SessionEvent::Input { index, text, keys } => self.input(index, &text, &keys, now),
             SessionEvent::Confirm if self.confirm_too_soon(now) => Vec::new(),
+            SessionEvent::Confirm if self.reviewing().is_some() => self.go_on(),
             SessionEvent::Confirm => self.confirm_current(now),
             SessionEvent::Pause => self.pause(PauseWhy::Hidden, now),
             SessionEvent::Hold => self.pause(PauseWhy::You, now),
@@ -432,6 +461,14 @@ impl<S: GroupSource> SessionMachine<S> {
         }
     }
 
+    /// The missed group being shown and sent once more, if one is.
+    fn reviewing(&self) -> Option<usize> {
+        match self.phase() {
+            SessionPhase::Review { index, .. } => Some(index),
+            _ => None,
+        }
+    }
+
     /// Send `index` ended at `now`, having lasted `duration_sec`.
     fn playback_ended(
         &mut self,
@@ -439,6 +476,13 @@ impl<S: GroupSource> SessionMachine<S> {
         now: MonoMs,
         duration_sec: f64,
     ) -> Vec<SessionEffect> {
+        let review = SessionPhase::Review {
+            index,
+            sounding: true,
+        };
+        if self.phase() == review {
+            return self.go_on();
+        }
         if self.playing_index() != Some(index) {
             return Vec::new();
         }
@@ -554,6 +598,14 @@ impl<S: GroupSource> SessionMachine<S> {
                 self.begin_group(self.countdown_to, now)
             }
             (PhaseTimer::Again, SessionPhase::RepeatGap { index }) => self.begin_group(index, now),
+            (PhaseTimer::Review, SessionPhase::Review { index, .. }) => {
+                self.reviewed = Some(index);
+                self.set_phase(SessionPhase::Review {
+                    index,
+                    sounding: true,
+                });
+                vec![self.play(index)]
+            }
             // An answer under way is waited for, however long the pause in
             // it: only Enter, or the answer reaching its length, closes it.
             (PhaseTimer::AnswerWindow, SessionPhase::AwaitingAnswer { .. })
@@ -602,18 +654,36 @@ impl<S: GroupSource> SessionMachine<S> {
             return Vec::new();
         }
         self.cancel_timers();
-        let next = self.session.current_group() + 1;
-        if next >= self.session.group_count() {
-            self.set_phase(SessionPhase::Finished);
+        let index = self.session.current_group();
+        let next = index + 1;
+        if next < self.session.group_count() {
+            let (text, repeats) = self.source.next_group(self.session.settings());
+            let speed = self.source.next_speed(self.session.settings());
+            self.session.set_group(next, text, repeats);
+            self.session.set_group_speed(next, speed);
+        }
+        if self.session.settings().playback.replay_missed && self.session.answered_wrong(index) {
+            self.review_from = now;
+            self.set_phase(SessionPhase::Review {
+                index,
+                sounding: false,
+            });
             return vec![
                 SessionEffect::StopAudio,
-                SessionEffect::PersistAndShowResults,
+                self.start_phase_timer(PhaseTimer::Review, REVIEW_READ_MS),
             ];
         }
-        let (text, repeats) = self.source.next_group(self.session.settings());
-        let speed = self.source.next_speed(self.session.settings());
-        self.session.set_group(next, text, repeats);
-        self.session.set_group_speed(next, speed);
+        self.go_on()
+    }
+
+    /// On from the group just answered: to the next, or, after the last, to
+    /// the results.
+    fn go_on(&mut self) -> Vec<SessionEffect> {
+        self.cancel_timers();
+        let next = self.session.current_group() + 1;
+        if next >= self.session.group_count() {
+            return self.end(true);
+        }
         self.set_phase(SessionPhase::InterGroupGap { next });
         let gap_ms = self.group_gap_ms(next);
         vec![
@@ -651,8 +721,12 @@ impl<S: GroupSource> SessionMachine<S> {
     }
 
     /// Whether an Enter now, with nothing typed, comes too soon after the
-    /// group being sent started to be meant for it ([`EMPTY_CONFIRM_GUARD_MS`]).
+    /// group being sent started, or a missed one was shown, to be meant for
+    /// it ([`EMPTY_CONFIRM_GUARD_MS`]).
     fn confirm_too_soon(&self, now: MonoMs) -> bool {
+        if self.reviewing().is_some() {
+            return now.since(self.review_from) < EMPTY_CONFIRM_GUARD_MS;
+        }
         let SessionPhase::Playing { index } = self.phase() else {
             return false;
         };
@@ -672,7 +746,9 @@ impl<S: GroupSource> SessionMachine<S> {
     /// held, its answer open, says from now on that a pause cut it, the
     /// first reason found, so news of its send heard after the pause, as
     /// that it was held up when the page hid, finds it so, as a run's turn
-    /// the pause cut does; one answered in full stands as timed.
+    /// the pause cut does; one answered in full stands as timed. A missed
+    /// group being shown has been answered, so the session goes on with the
+    /// next; after the last there is none, and it is over.
     fn pause(&mut self, why: PauseWhy, now: MonoMs) -> Vec<SessionEffect> {
         let complete = self.auto_confirm.as_ref().map(|pending| pending.index);
         let resume = match self.phase() {
@@ -687,6 +763,10 @@ impl<S: GroupSource> SessionMachine<S> {
             }
             SessionPhase::AwaitingAnswer { index } => Resume::Answer(index),
             SessionPhase::InterGroupGap { next } => Resume::Send(next),
+            SessionPhase::Review { index, .. } if index + 1 < self.session.group_count() => {
+                Resume::Send(index + 1)
+            }
+            SessionPhase::Review { .. } => return self.end(true),
             SessionPhase::Paused { .. } | SessionPhase::Finished | SessionPhase::Aborted => {
                 return Vec::new();
             }
@@ -886,8 +966,9 @@ mod tests {
         s.playback.group_timeout = timeout;
         s.playback.lock_input_during_group_playback = lock;
         // The count down has tests of its own; everywhere else the first
-        // group goes out at once.
+        // group goes out at once. So has the replay of a missed group.
         s.playback.countdown_sec = 0;
+        s.playback.replay_missed = false;
         s
     }
 
@@ -2116,6 +2197,139 @@ mod tests {
             ended(0),
         ] {
             assert!(m.apply(event.clone(), MonoMs(20)).is_empty(), "{event:?}");
+        }
+    }
+
+    /// Two groups, KM then UK, a missed one replayed.
+    fn replaying() -> SessionMachine<Script> {
+        let mut settings = settings(2, true, 10.0);
+        settings.playback.replay_missed = true;
+        start_with(settings, script(&["KM", "UK"], 1))
+    }
+
+    /// Group `index` heard, and answered `text` with Enter at `at`.
+    fn answer(
+        m: &mut SessionMachine<Script>,
+        index: usize,
+        text: &str,
+        at: u64,
+    ) -> Vec<SessionEffect> {
+        let _ = play_out(m, index, MonoMs(at - 100));
+        let _ = m.apply(typed(index, text), MonoMs(at - 50));
+        m.apply(SessionEvent::Confirm, MonoMs(at))
+    }
+
+    /// A group with a mistake is shown and sent once more before the next: a
+    /// mistake heard of only as the next group comes is one the ear never
+    /// gets to put right. The replay is learned from by nobody and times
+    /// nothing.
+    #[test]
+    fn a_missed_group_is_shown_and_sent_once_more_before_the_next() {
+        let mut m = replaying();
+        let effects = answer(&mut m, 0, "KN", 1_000);
+        let shown = |sounding| SessionPhase::Review { index: 0, sounding };
+        assert_eq!(m.phase(), shown(false));
+        assert!(m.session().view().reviewing);
+        assert_eq!(effects[0], SessionEffect::StopAudio);
+        assert_eq!(timer(&effects).1, REVIEW_READ_MS);
+        // The send it was copied from says it was stopped: not the replay.
+        let stopped = SessionEvent::PlaybackStopped { index: 0 };
+        assert!(m.apply(stopped, MonoMs(1_010)).is_empty());
+        assert_eq!(m.phase(), shown(false));
+
+        let before = m.session().result(0, String::new());
+        let effects = fire(&mut m, &effects, 2_000);
+        let play = SessionEffect::Play {
+            index: 0,
+            text: "KM".into(),
+        };
+        assert_eq!(effects, [play]);
+        assert_eq!(m.phase(), shown(true));
+        assert!(m.apply(typed(0, "KM"), MonoMs(2_100)).is_empty());
+        let _ = m.apply(SessionEvent::PlaybackHeldUp { index: 0 }, MonoMs(2_200));
+        let _ = m.apply(missed(0, 0.0, 0.4), MonoMs(2_300));
+        let effects = play_out(&mut m, 0, MonoMs(2_500));
+        assert_eq!(m.phase(), SessionPhase::InterGroupGap { next: 1 });
+        assert_eq!(m.source.learned.len(), 1);
+        assert_eq!(m.session().result(0, String::new()), before);
+        let _ = fire(&mut m, &effects, 3_000);
+        assert_eq!(m.phase(), SessionPhase::Playing { index: 1 });
+    }
+
+    /// A group copied right goes straight on, and so does a missed one with
+    /// the setting off.
+    #[test]
+    fn a_group_copied_right_is_not_replayed() {
+        let mut m = replaying();
+        let _ = answer(&mut m, 0, "KM", 1_000);
+        assert_eq!(m.phase(), SessionPhase::InterGroupGap { next: 1 });
+        let mut m = machine();
+        let _ = answer(&mut m, 0, "KN", 1_000);
+        assert_eq!(m.phase(), SessionPhase::InterGroupGap { next: 1 });
+    }
+
+    /// Enter goes on from it, but not the Enter pressed as the answer
+    /// closed by itself.
+    #[test]
+    fn enter_goes_on_from_a_missed_group() {
+        for sounding in [false, true] {
+            let mut m = replaying();
+            let effects = answer(&mut m, 0, "KN", 1_000);
+            let soon = m.apply(SessionEvent::Confirm, MonoMs(1_200));
+            assert!(soon.is_empty(), "{soon:?}");
+            if sounding {
+                let _ = fire(&mut m, &effects, 2_000);
+            }
+            let effects = m.apply(SessionEvent::Confirm, MonoMs(2_100));
+            assert_eq!(m.phase(), SessionPhase::InterGroupGap { next: 1 });
+            assert!(effects.contains(&SessionEffect::StopAudio), "{effects:?}");
+            // The replay stopped says so late, and pauses nothing.
+            let stopped = SessionEvent::PlaybackStopped { index: 0 };
+            assert!(m.apply(stopped, MonoMs(2_110)).is_empty());
+        }
+    }
+
+    /// Paused while a missed group is shown, the session goes on with the
+    /// next group; its sound failing in the replay pauses it so too.
+    #[test]
+    fn a_pause_while_a_missed_group_is_shown_goes_on_with_the_next() {
+        for event in [
+            SessionEvent::Pause,
+            SessionEvent::PlaybackStopped { index: 0 },
+        ] {
+            let mut m = replaying();
+            let effects = answer(&mut m, 0, "KN", 1_000);
+            let _ = fire(&mut m, &effects, 2_000);
+            assert_eq!(m.apply(event, MonoMs(2_100)), [SessionEffect::ReleaseAudio]);
+            let _ = m.apply(SessionEvent::Resume, MonoMs(9_000));
+            assert_eq!(m.phase(), SessionPhase::Playing { index: 1 });
+        }
+    }
+
+    /// The last group is replayed as any other, and the results come after
+    /// it: or at once, with nobody there to hear it.
+    #[test]
+    fn a_missed_last_group_is_replayed_before_the_results() {
+        for paused in [false, true] {
+            let mut m = replaying();
+            let effects = answer(&mut m, 0, "KM", 1_000);
+            let _ = fire(&mut m, &effects, 2_000);
+            let effects = answer(&mut m, 1, "UM", 3_000);
+            let _ = fire(&mut m, &effects, 4_000);
+            assert_eq!(
+                m.phase(),
+                SessionPhase::Review {
+                    index: 1,
+                    sounding: true
+                }
+            );
+            let effects = if paused {
+                m.apply(SessionEvent::Pause, MonoMs(4_500))
+            } else {
+                m.apply(ended(1), MonoMs(4_500))
+            };
+            assert!(effects.contains(&SessionEffect::PersistAndShowResults));
+            assert_eq!(m.phase(), SessionPhase::Finished);
         }
     }
 

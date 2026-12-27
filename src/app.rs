@@ -1727,6 +1727,10 @@ mod ui_tests {
             settings.auto_level.auto_adjust_level = true;
             settings.auto_level.auto_adjust_above_threshold_count = 1;
             settings.auto_level.auto_adjust_threshold = 50.0;
+            // A callsign tier moves on the session's accuracy, however few
+            // its groups.
+            settings.curriculum.char_set_mode = CharSetMode::Callsign;
+            settings.curriculum.callsign_level = 1;
             let (mut ui, recorder) = awaiting_answer(settings).await;
             let sent = recorder.texts().first().cloned().expect("a group was sent");
             ui.type_into("group-input-0", &sent);
@@ -1747,7 +1751,7 @@ mod ui_tests {
                 ui.html()
             );
             assert_eq!(
-                ui.with_app(|ctx| ctx.settings.peek().curriculum.level),
+                ui.with_app(|ctx| ctx.settings.peek().curriculum.callsign_level),
                 2,
                 "as Exit would have, it counted towards the level"
             );
@@ -1896,6 +1900,10 @@ mod ui_tests {
             settings.auto_level.auto_adjust_level = true;
             settings.auto_level.auto_adjust_above_threshold_count = 2;
             settings.auto_level.auto_adjust_threshold = 50.0;
+            // A callsign tier moves on the session's accuracy, however few
+            // its groups.
+            settings.curriculum.char_set_mode = CharSetMode::Callsign;
+            settings.curriculum.callsign_level = 1;
             let key = cw_core::CountersKey::of(&settings);
             let (mut ui, recorder) = Ui::app_with_settings(settings);
             // One session above the threshold already: this one earns it.
@@ -1911,7 +1919,7 @@ mod ui_tests {
             // runs.
             let level = ui.with_app(|_| {
                 crate::page_closed::close_app();
-                store.load_settings().curriculum.level
+                store.load_settings().curriculum.callsign_level
             });
             assert_eq!(level, 2, "the level the session earned");
             assert_eq!(
@@ -1922,7 +1930,8 @@ mod ui_tests {
             drop(ui);
 
             let (mut ui, _recorder) = Ui::launch(store);
-            assert_eq!(ui.with_app(|ctx| ctx.settings.peek().curriculum.level), 2);
+            let tier = ui.with_app(|ctx| ctx.settings.peek().curriculum.callsign_level);
+            assert_eq!(tier, 2);
         });
     }
 

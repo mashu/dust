@@ -190,6 +190,14 @@ pub enum SessionPhase {
     InterGroupGap {
         next: usize,
     },
+    /// Group `index` was answered with a mistake: what was sent is shown
+    /// over what was typed, and the group sent once more, `sounding` once it
+    /// goes out, before the session goes on. Nothing is typed or scored
+    /// meanwhile.
+    Review {
+        index: usize,
+        sounding: bool,
+    },
     AwaitingAnswer {
         index: usize,
     },
@@ -371,6 +379,9 @@ pub struct SessionView {
     pub confirmed: Vec<bool>,
     /// The current group is being sent, or is between two of its sends.
     pub playing: bool,
+    /// The current group, answered with a mistake, is shown and sent once
+    /// more before the session goes on.
+    pub reviewing: bool,
     pub locked: bool,
     /// Seconds left before the next group is sent, while the session counts
     /// down to it.
@@ -515,6 +526,7 @@ impl GroupSession {
             inputs: self.groups.iter().map(|g| g.input.clone()).collect(),
             confirmed: self.groups.iter().map(Group::confirmed).collect(),
             playing: self.playing(),
+            reviewing: matches!(self.phase, SessionPhase::Review { .. }),
             locked: self.input_locked(self.current_group),
             countdown: self.countdown(),
             countdown_to: self.countdown_to(),
@@ -567,6 +579,13 @@ impl GroupSession {
 
     pub(crate) fn set_phase(&mut self, phase: SessionPhase) {
         self.phase = phase;
+    }
+
+    /// Whether group `index` was answered with a mistake in it.
+    pub(crate) fn answered_wrong(&self, index: usize) -> bool {
+        self.groups.get(index).is_some_and(|group| {
+            group.confirmed() && !group.input.eq_ignore_ascii_case(&group.sent)
+        })
     }
 
     pub(crate) fn group_repeats(&self, index: usize) -> u32 {

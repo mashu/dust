@@ -721,8 +721,7 @@ fn length(value: &str) -> (f64, &str) {
 /// the foot of a 360×640 screen, so the first tap on Next scrolled the page.
 /// The run is a `.train` too, so those are the run's as well, with spaces
 /// of its own besides. A long group answered keeps to its slot as a short
-/// one does: what was sent is cut short beside its mark, and the two rows
-/// of its comparison never wrap. They share one set of columns, so the
+/// one does: the two rows of its comparison never wrap. They share one set of columns, so the
 /// copy's boxes narrow with the sent group's and each stays under its own,
 /// and past the narrowest a letter fits they scroll together, so no group
 /// pushes the keypad down. The HTML tests never paint, so the rule itself
@@ -774,36 +773,6 @@ fn a_session_fits_a_small_phone_down_to_the_keypads_last_row() {
         );
     }
     for (selector, property, value, why) in [
-        (
-            ".train .group.done > .row-between",
-            "flex-wrap",
-            "nowrap",
-            "what a long group sent takes a line of its own",
-        ),
-        (
-            ".train .group.done .row",
-            "flex-wrap",
-            "nowrap",
-            "what a long group sent drops under its mark",
-        ),
-        (
-            ".train .group.done .sent",
-            "white-space",
-            "nowrap",
-            "what a long group sent wraps",
-        ),
-        (
-            ".train .group.done .sent",
-            "overflow",
-            "hidden",
-            "what a long group sent spills out of its pill",
-        ),
-        (
-            ".train .group.done .sent",
-            "text-overflow",
-            "ellipsis",
-            "what a long group sent is not cut short",
-        ),
         (
             ".train .group.done .comparison",
             "display",

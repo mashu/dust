@@ -403,6 +403,10 @@ pub struct PlaybackSettings {
     /// This is not Morse spacing — repeats of the same group still use a word
     /// space.
     pub group_pause_sec: f64,
+    /// A group answered with a mistake is shown beside what was typed and
+    /// sent once more before the next, unscored. On unless turned off, in
+    /// older saves too, which have no field.
+    pub replay_missed: bool,
     /// Seconds counted down, out loud on the screen, between Start training
     /// and the first group: time to get the phone in hand and the ear ready.
     /// Zero sends the first group at once.
@@ -453,6 +457,7 @@ impl Default for PlaybackSettings {
             extra_word_space_multiplier: 1.0,
             group_timeout: 10.0,
             group_pause_sec: 0.0,
+            replay_missed: true,
             countdown_sec: 3,
             // Typed along, a group's characters are each timed from their
             // sound (docs/recognition.md); locked, a group longer than one
@@ -834,6 +839,7 @@ pub(crate) use curriculum::LETTER_LEVEL_CEILING;
 pub use curriculum::LevelAxis;
 pub use experience::Experience;
 pub use listen::{QsoChoice, RagchewLength};
+pub(crate) use pool::unlocked;
 pub use pool::{
     characters_in_play, compute_char_pool, current_practice_window, newest_unlocked,
     unlocked_practice_count,
@@ -2160,6 +2166,7 @@ mod tests {
         s.playback.extra_word_space_multiplier = 2.5;
         s.playback.group_timeout = 9_000.0;
         s.playback.group_pause_sec = 6.0;
+        s.playback.replay_missed = false;
         s.playback.countdown_sec = 7;
         s.playback.fist_variation = 0.8;
         s.playback.lock_input_during_group_playback = true;

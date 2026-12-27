@@ -1464,6 +1464,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 /* The group just answered steps back, and stays readable: how it went is the
    feedback. */
 .group.done { opacity: 0.68; }
+/* But for a missed one sent once more: it is what to look at. */
+.group.done.review { opacity: 1; }
 .group.placeholder {
   display: flex;
   align-items: center;
@@ -1761,9 +1763,10 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
      scroll or a zoom, which would swallow the tap. */
   touch-action: none;
 }
-.keypad.touch-only { display: none; }
+.keypad.touch-only, .train-hint .touch-only { display: none; }
 @media (any-pointer: coarse) {
   .keypad.touch-only { display: grid; }
+  .train-hint .touch-only { display: inline; }
 }
 .keypad-row { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0.35rem; }
 /* ␣ Space wide enough for its word on one line, ⌫ a little narrower, and
@@ -2798,6 +2801,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 .meter-track.up > span { background: linear-gradient(90deg, var(--good), #6ddba0); }
 .meter-track.down > span { background: linear-gradient(90deg, var(--bad), #f09a95); }
 
+.auto-newest { margin: 0.7rem 0 0; font-weight: 600; }
+
 /* Streak + heatmap */
 .streak {
   display: flex;
@@ -3057,6 +3062,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
    press stay where they are from one task to the next. */
 .lesson-stage {
   display: grid;
+  /* No wider than the card, so five slots shrink to fit a narrow phone. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   justify-items: center;
   min-height: 14.6rem;
@@ -3077,9 +3084,10 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 }
 .lesson-says.good { color: var(--good); }
 .lesson-says.bad { color: var(--bad); }
-.lesson-slots { display: flex; justify-content: center; gap: 0.5rem; }
+.lesson-slots { display: flex; justify-content: center; gap: 0.5rem; width: 100%; }
 .lesson-slot {
   width: 3.4rem;
+  min-width: 0;
   height: 3.9rem;
   line-height: 3.8rem;
   border: 1px solid var(--line-strong);
@@ -3309,17 +3317,12 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   .train .card { padding-top: 0.6rem; padding-bottom: 0.6rem; }
   .train .progress-head { margin-bottom: 0.5rem; }
   .train .train-groups { margin-top: 0.45rem; gap: 0.45rem; }
-  /* A long group answered keeps to its slot, as a short one does: what was
-     sent, which the top row spells out already, is cut short beside its
-     mark rather than taking a line of its own, and its comparison keeps to
-     two rows. Both rows are laid on one set of columns, so a copied
+  /* A long group answered keeps to its slot, as a short one does: its
+     comparison keeps to two rows. Both rows are laid on one set of columns, so a copied
      character stays under the one sent there however many were typed past
      the end. The columns narrow to fit, down to 10 px, which still holds a
      letter inside its box: 21 fit at 360 px, and past that the two rows
      scroll sideways together, the next column showing at the edge. */
-  .train .group.done > .row-between { flex-wrap: nowrap; }
-  .train .group.done .row { flex-wrap: nowrap; min-width: 0; }
-  .train .group.done .sent { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .train .group.done .comparison {
     display: grid;
     grid-auto-columns: minmax(10px, 21px);

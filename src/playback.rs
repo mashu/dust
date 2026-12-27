@@ -178,14 +178,22 @@ pub fn start_sample(ctx: AppCtx, text: String) {
     });
 }
 
-/// The first lesson: `text` once, `after_ms` from now, on the lesson's own
-/// sound and not the learner's settings. Out of sight there is nobody to
-/// hear it, and Hear again plays it once the page is back.
+/// The lesson on screen: `text` once, `after_ms` from now, on the lesson's
+/// own sound ([`cw_core::Lesson::sound`]) and not the learner's settings.
+/// Out of sight there is nobody to hear it, and Hear again plays it once the
+/// page is back.
 pub fn start_lesson_send(ctx: AppCtx, text: String, after_ms: u32) {
     if out_of_sight() {
         return;
     }
-    let settings = lesson_settings(&ctx.settings.peek()).clamp();
+    let settings = {
+        let own = ctx.settings.peek();
+        let lesson = ctx.lesson.peek();
+        lesson
+            .as_ref()
+            .map_or_else(|| lesson_settings(&own), |on| on.sound(&own))
+            .clamp()
+    };
     start_preview_with(
         ctx,
         Preview::Lesson,

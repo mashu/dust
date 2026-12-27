@@ -1,8 +1,9 @@
-use cw_core::{BOARD_MIN_GROUPS, CharSetMode, SessionResult};
+use cw_core::{BOARD_MIN_GROUPS, CharSetMode, Missed, SessionResult};
 use dioxus::prelude::*;
 
 use crate::format::whole_percent;
 use crate::ui::contest_results::ContestResults;
+use crate::ui::lesson::{MeetCard, MissedCard};
 use crate::ui::standing::{PlaceBanner, mode_noun, per_group_label, place_line};
 use crate::ui::widgets::{CardHead, GroupResultRow, Icon, IconName, ScoreRing, control_id};
 
@@ -71,6 +72,14 @@ pub fn ResultsView(
     /// once, and that is why nothing was timed.
     #[props(default)]
     on_unlock: Option<EventHandler<()>>,
+    /// The character the level just brought in, to be met before it comes in
+    /// a group.
+    #[props(default)]
+    meets: Option<char>,
+    #[props(default)] on_meet: EventHandler<()>,
+    /// Practise what this session missed.
+    #[props(default)]
+    on_missed: EventHandler<Missed>,
     on_again: EventHandler<()>,
     on_home: EventHandler<()>,
 ) -> Element {
@@ -109,6 +118,8 @@ pub fn ResultsView(
         "grid-3"
     };
     let untimed = untimed_hint(&result, on_unlock.is_some());
+    // Read from every group: once for the session, not on every redraw.
+    let missed = use_memo(use_reactive!(|result| Missed::in_session(&result)));
     // About the copy, not the level: whether the level moves is the
     // learner's own rule, and the banner below says so when it does.
     let verdict = if result.accuracy >= 0.95 {
@@ -150,6 +161,9 @@ pub fn ResultsView(
                     span { "{msg}" }
                 }
             }
+            if let Some(character) = meets {
+                MeetCard { character, on_meet }
+            }
             div { class: tiles,
                 div { class: "kpi blue",
                     div { class: "tiny", "Groups" }
@@ -189,6 +203,9 @@ pub fn ResultsView(
                         }
                     }
                 }
+            }
+            if let Some(missed) = missed() {
+                MissedCard { missed, on_missed }
             }
             div { class: "card",
                 CardHead {

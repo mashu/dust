@@ -1,7 +1,8 @@
 //! Simulated learners practising under auto level, with adaptive group size
 //! and adaptive speed on and off: what auto level does with a learner who
-//! improves, one who holds steady, and one who struggles, and with one who
-//! holds steady at the bottom of the speed range and one past its top.
+//! improves, one who holds steady, and one who struggles, with one who
+//! holds steady at the bottom of the speed range and one past its top, and
+//! with a beginner from the first two characters.
 //!
 //! Each learner is the design notes' own: a character is copied right with
 //! the adaptive speed note's curve, nine times in ten at its copy speed, and
@@ -18,6 +19,7 @@ use std::collections::BTreeMap;
 
 use crate::alignment::CopyTally;
 use crate::auto_level::{AutoLevelCounters, CountersKey, apply_auto_level, evaluate_auto_level};
+use crate::level::unlocked_count_for_level;
 use crate::machine::GroupSource;
 use crate::morse::LCWO_SEQUENCE;
 use crate::rng::{Rng, SplitMix64};
@@ -53,6 +55,8 @@ pub(crate) struct Learner {
     /// How many characters, in the order Koch training unlocks them, they
     /// can come to know.
     pub capacity: usize,
+    /// The level they start at, its characters long known.
+    pub start: u32,
 }
 
 /// A learner who gets faster every session and learns each new character.
@@ -63,6 +67,7 @@ pub(crate) const IMPROVING: Learner = Learner {
     span: 7.0,
     spread: 1.0,
     capacity: usize::MAX,
+    start: START,
 };
 
 /// A learner who holds steady: the eleven characters of the starting level
@@ -97,6 +102,14 @@ pub(crate) const FAST: Learner = Learner {
     ..IMPROVING
 };
 
+/// A learner fresh from the first lesson: two characters known, the same
+/// speed as the others, and every further one to be learned.
+pub(crate) const BEGINNER: Learner = Learner {
+    growth: 1.0,
+    start: 1,
+    ..IMPROVING
+};
+
 /// A learner at work: how often each character has been heard, and how many
 /// sessions have passed.
 struct Copier {
@@ -110,7 +123,7 @@ impl Copier {
     fn new(learner: Learner) -> Self {
         let heard = LCWO_SEQUENCE
             .iter()
-            .take(START as usize + 1)
+            .take(unlocked_count_for_level(learner.start))
             .map(|c| (*c, 10_000.0))
             .collect();
         Self {
@@ -172,14 +185,23 @@ pub(crate) enum Adapting {
     Length,
     Speed,
     Both,
+    /// Nothing adapts, and each group is sent at a speed drawn from the
+    /// range Intermediate sets, as the guided setup recommends.
+    Drawn,
 }
 
 impl Adapting {
-    pub(crate) const ALL: [Self; 4] = [Self::Neither, Self::Length, Self::Speed, Self::Both];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Neither,
+        Self::Length,
+        Self::Speed,
+        Self::Both,
+        Self::Drawn,
+    ];
 
     /// Koch at the starting level, auto level as it ships. Speed fixed at
-    /// 15 WPM, or adapting from 15 to 30; groups of two or three, or
-    /// adapting from two to eight.
+    /// 15 WPM, drawn from 15 to 25, or adapting from 15 to 30; groups of two
+    /// or three, or adapting from two to eight.
     pub(crate) fn settings(self, aim: Aim) -> TrainingSettings {
         let mut settings = TrainingSettings::default();
         settings.curriculum.char_set_mode = CharSetMode::Koch;
@@ -193,7 +215,11 @@ impl Adapting {
         settings.playback.adaptive_speed = speed;
         settings.playback.link_char_to_effective = true;
         settings.playback.char_wpm_min = 15.0;
-        settings.playback.char_wpm_max = if speed { 30.0 } else { 15.0 };
+        settings.playback.char_wpm_max = match self {
+            Self::Neither | Self::Length => 15.0,
+            Self::Speed | Self::Both => 30.0,
+            Self::Drawn => 25.0,
+        };
         settings.clamp()
     }
 }
@@ -203,8 +229,28 @@ impl Adapting {
 pub(crate) enum Judged {
     /// As it does now.
     Now,
-    /// As it did before: on each session's own accuracy, whatever adapts.
+    /// As it did at first: on each session's own accuracy, whatever adapts
+    /// and however fast it was sent.
     Before,
+}
+
+/// The level auto level first moved to after `result`, from `level`: up
+/// after two sessions at the threshold, down after one short of it.
+fn moved_before(result: &SessionResult, level: u32, run: &mut AutoLevelCounters) -> u32 {
+    let up = result.accuracy >= 0.9;
+    if up {
+        run.above += 1;
+        if run.above < 2 {
+            return level;
+        }
+    }
+    *run = AutoLevelCounters::default();
+    let top = LCWO_SEQUENCE.len() as u32 - 1;
+    if up {
+        (level + 1).min(top)
+    } else {
+        level.saturating_sub(1).max(1)
+    }
 }
 
 /// The level after each of `sessions` sessions of `learner` practising with
@@ -231,10 +277,12 @@ pub(crate) fn practise(
     seed: u64,
 ) -> (Vec<u32>, Vec<SessionResult>) {
     let mut settings = adapting.settings(aim);
+    settings.curriculum.level = learner.start;
     let mut copier = Copier::new(learner);
     let mut rng = SplitMix64::new(seed);
     let mut history: Vec<SessionResult> = Vec::new();
     let mut counters: BTreeMap<CountersKey, AutoLevelCounters> = BTreeMap::new();
+    let mut before = AutoLevelCounters::default();
     let mut levels = Vec::new();
     for session in 0..sessions {
         copier.session = session;
@@ -242,15 +290,22 @@ pub(crate) fn practise(
             Sampler::new(&history, &settings, seed.wrapping_mul(977) + session as u64);
         let mut result = SessionResult {
             timestamp: session as u64 + 1,
+            char_set_mode: settings.curriculum.char_set_mode,
             level: settings.curriculum.level,
             alphabet_fingerprint: settings.alphabet_fingerprint(),
             length_floor: length_floor(&settings).map(|floor| floor as u32),
             ..SessionResult::empty_for_test()
         };
-        let fixed = settings.playback.char_wpm_min;
+        let (slowest, fastest) = (
+            settings.playback.char_wpm_min,
+            settings.playback.char_wpm_max,
+        );
         for _ in 0..settings.curriculum.num_groups {
             let (sent, _) = sampler.next_group(&settings);
-            let played = GroupSource::next_speed(&mut sampler, &settings).unwrap_or((fixed, fixed));
+            let played = GroupSource::next_speed(&mut sampler, &settings).unwrap_or_else(|| {
+                let drawn = rng.pick_in_range(slowest, fastest);
+                (drawn, drawn)
+            });
             let typed = copier.answer(&sent, copy_speed(played.0, played.1), &mut rng);
             let copied = CopyTally::of(&sent, &typed);
             GroupSource::learn(
@@ -275,16 +330,16 @@ pub(crate) fn practise(
             });
         }
         result.accuracy = result.tally.accuracy();
+        if judged == Judged::Before {
+            settings.curriculum.level =
+                moved_before(&result, settings.curriculum.level, &mut before);
+            history.push(result);
+            levels.push(settings.curriculum.level);
+            continue;
+        }
         let key = CountersKey::of(&settings);
         let mut run = counters.get(&key).copied().unwrap_or_default();
-        // Judged as before, the session is held to the threshold as it was
-        // scored: as though nothing adapted.
-        let mut judging = settings.clone();
-        if judged == Judged::Before {
-            judging.curriculum.adaptive_group_size = false;
-            judging.playback.adaptive_speed = false;
-        }
-        match evaluate_auto_level(&result, &judging, &mut run) {
+        match evaluate_auto_level(&result, &history, &settings, &mut run) {
             Some(change) => {
                 for cleared in &change.counters_cleared {
                     counters.remove(cleared);
@@ -316,10 +371,10 @@ mod tests {
     /// improves, one who holds steady and one who struggles: the first
     /// levels up, the second stays where it started, and the third levels
     /// down to the seven characters it knows, give or take one, and no
-    /// further. A session's own accuracy is noisy, and auto level as it
-    /// ships lowers the level after one session under the threshold, so the
-    /// steady learner wanders a level or two with nothing adapting too: it
-    /// is held to staying within a level on average, and ending within two.
+    /// further. The steady learner knows no character past the starting
+    /// level's, and one it can never learn is given a fair try before it is
+    /// set aside, so it is held to staying within a level on average, and
+    /// ending within two.
     #[test]
     fn auto_level_follows_the_learner_whatever_adapts() {
         let start = f64::from(START);
@@ -441,6 +496,63 @@ mod tests {
         }
     }
 
+    /// A steady learner who copies nine in ten at 20 WPM, sent speeds drawn
+    /// from 15 to 25: knowing every character, they stay where they are, or
+    /// go up as they learn more. Held to the threshold whole, half their
+    /// groups too fast to copy at it, they lost a character at almost every
+    /// session, down to the first two.
+    #[test]
+    fn a_range_of_speeds_takes_no_known_character_away() {
+        let steady = Learner {
+            capacity: usize::MAX,
+            ..STABLE
+        };
+        for seed in [3, 4, 5] {
+            let at = |judged| {
+                let levels = levels(
+                    steady,
+                    Adapting::Drawn,
+                    Aim::Balanced,
+                    judged,
+                    SESSIONS,
+                    seed,
+                );
+                (*levels.iter().min().expect("sessions"), levels[35])
+            };
+            let (lowest, last) = at(Judged::Now);
+            assert!(
+                lowest >= START - 1 && last > START,
+                "seed {seed}: down to {lowest}, and ended at {last}"
+            );
+            assert!(at(Judged::Before).1 <= 2, "seed {seed}: it fell before");
+        }
+    }
+
+    /// A beginner climbs from the first two characters, at one speed or a
+    /// range of them, and keeps the characters that come in: each has its
+    /// fair try. Judged as before, more than a third of their sessions at
+    /// one speed took one away.
+    #[test]
+    fn a_beginner_climbs_and_keeps_what_comes_in() {
+        let falls = |levels: &[u32]| levels.windows(2).filter(|pair| pair[1] < pair[0]).count();
+        for adapting in [Adapting::Neither, Adapting::Speed, Adapting::Drawn] {
+            for seed in [3, 4, 5] {
+                let run =
+                    |judged| levels(BEGINNER, adapting, Aim::Balanced, judged, SESSIONS, seed);
+                let now = run(Judged::Now);
+                assert!(
+                    now[35] >= 7 && falls(&now) <= 2,
+                    "{adapting:?}, seed {seed}: {now:?}"
+                );
+                let before = run(Judged::Before);
+                assert!(
+                    now[35] > before[35],
+                    "{adapting:?}, seed {seed}: {now:?} against {before:?}"
+                );
+            }
+        }
+    }
+
     /// Judged on each session's own accuracy, as it was, the adaptive
     /// features held it under the threshold by design. With group size
     /// adapting, even the improving learner went down; with the speed
@@ -498,12 +610,10 @@ mod tests {
             ("struggling", STRUGGLING),
             ("slow", SLOW),
             ("fast", FAST),
+            ("beginner", BEGINNER),
         ] {
             for adapting in Adapting::ALL {
                 for judged in [Judged::Before, Judged::Now] {
-                    if adapting == Adapting::Neither && judged == Judged::Before {
-                        continue;
-                    }
                     let (mut twelve, mut last, mut means) = (Vec::new(), Vec::new(), Vec::new());
                     for aim in Aim::ALL {
                         for seed in [3, 4, 5] {

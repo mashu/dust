@@ -558,11 +558,17 @@ pub fn files_on_worker_backing_up(
     Rc::new(desktop::DesktopStore::on_worker_at(root).with_backup_folder(folder))
 }
 
-/// How the auto-level run for `settings` stands.
-pub fn auto_progress(store: &dyn Store, settings: &TrainingSettings) -> Option<AutoLevelProgress> {
+/// How the auto-level run for `settings` stands, after the sessions of
+/// `history`.
+pub fn auto_progress(
+    store: &dyn Store,
+    settings: &TrainingSettings,
+    history: &[SessionResult],
+) -> Option<AutoLevelProgress> {
     auto_level_progress(
         settings,
         store.load_auto_counters(&CountersKey::of(settings)),
+        history,
     )
 }
 
@@ -700,6 +706,7 @@ pub(crate) mod tests {
         p.extra_word_space_multiplier = 2.5;
         p.group_timeout = 30.0;
         p.group_pause_sec = 6.0;
+        p.replay_missed = false;
         p.countdown_sec = 7;
         p.lock_input_during_group_playback = true;
         p.stream_show = cw_core::StreamShow::ByLetter;
@@ -1105,9 +1112,9 @@ pub(crate) mod tests {
         let store = memory::MemoryStore::default();
         let mut settings = TrainingSettings::default();
         settings.auto_level.auto_adjust_level = false;
-        assert!(auto_progress(&store, &settings).is_none());
+        assert!(auto_progress(&store, &settings, &[]).is_none());
         settings.auto_level.auto_adjust_level = true;
         settings.curriculum.char_set_mode = CharSetMode::Mixed;
-        assert!(auto_progress(&store, &settings).is_some());
+        assert!(auto_progress(&store, &settings, &[]).is_some());
     }
 }

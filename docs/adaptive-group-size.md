@@ -230,8 +230,8 @@ These were settled with the proposed defaults and can be revisited:
    keeps whole-group success at its aim, which holds a session's own accuracy
    under the threshold, and judged on it auto level only ever lowered the
    level. With adaptive length on, the characters lost off the end of a group
-   it can still shorten are left out, and a session is judged on how well you
-   copied the rest: see [Auto level](adaptive-speed.md#auto-level), with the
+   it can still shorten are left out, both of how well you copy the
+   characters in play and of whether the newest keeps up with them: see [Auto level](adaptive-speed.md#auto-level), with the
    simulation. A new character then shortens the groups until things
    settle. Each character's own tally leaves them out too, for Letters,
    What comes up next and how often it is drawn: counted as misses, they

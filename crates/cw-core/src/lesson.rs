@@ -12,7 +12,16 @@
 //! lesson that is over can have it start where the lesson left off
 //! ([`start_from_lesson`]), as long as those settings are nobody's choice
 //! yet.
+//!
+//! Two shorter lessons come later ([`LessonKind`]). One is to meet the
+//! character a level just brought in, by the same steps, so that it is heard
+//! and named before it turns up in the middle of a group. One is on what a
+//! session missed: known characters, that got away inside a group, so each
+//! is heard once and then it is groups all the way. Both are sent at the
+//! speed the learner practises at, on a clean band ([`Lesson::sound`]).
 
+use crate::alignment::edit_distance;
+use crate::missed::Missed;
 use crate::morse::{LCWO_SEQUENCE, morse_for};
 use crate::rng::Rng;
 use crate::session::GroupResult;
@@ -30,6 +39,18 @@ pub const LESSON_LETTERS_MAX: usize = 5;
 const TELLS: usize = 6;
 /// The groups it sends after that: so many, of so many letters.
 const GROUPS: [(usize, usize); 2] = [(5, 2), (3, 3)];
+
+/// What the lesson to meet a character sends: so many tries at telling it
+/// from the others, and then so many pairs.
+const MEET_TELLS: usize = 3;
+const MEET_PAIRS: usize = 5;
+/// What the lesson on what was missed sends: so many pairs, and then so many
+/// groups as long as the session's.
+const MISSED_PAIRS: usize = 4;
+const MISSED_GROUPS: usize = 6;
+/// How many known characters a new one is told apart from, the ones that
+/// sound most like it.
+const MEET_BESIDE: usize = 3;
 
 /// One speed for every letter, the slowest a preset sends at.
 const CHAR_WPM: f64 = 15.0;
@@ -70,10 +91,30 @@ impl LessonTask {
     }
 }
 
+/// What a lesson is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LessonKind {
+    /// A learner's first letters, before any practice.
+    First,
+    /// The character a level just brought in, before it comes in groups.
+    Meet(char),
+    /// What a session missed or was slow on.
+    Missed,
+}
+
 /// A lesson, and how far into it the learner is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lesson {
+    kind: LessonKind,
     letters: Vec<char>,
+    /// Those of them it is about, and the rest, which they are told from.
+    new: Vec<char>,
+    old: Vec<char>,
+    /// The character and effective speed it is sent at, where practice has
+    /// one.
+    speed: Option<(f64, f64)>,
+    /// How long its groups get.
+    longest: usize,
     tasks: Vec<LessonTask>,
     at: usize,
     typed: String,
@@ -94,12 +135,109 @@ impl Lesson {
         Self::on(letters, letters.len().saturating_sub(1), rng)
     }
 
-    /// A lesson on `letters`, those from `new_from` on not met before.
+    /// To meet `character`, which a level just brought in beside those
+    /// `known`: heard and shown, told from the ones that sound most like it,
+    /// then copied in pairs with them, at `speed`.
+    pub fn meet(
+        character: char,
+        known: &[char],
+        speed: Option<(f64, f64)>,
+        rng: &mut impl Rng,
+    ) -> Self {
+        let beside = sounding_like(character, known, MEET_BESIDE);
+        Self::drill(
+            LessonKind::Meet(character),
+            vec![character],
+            beside,
+            speed,
+            2,
+            rng,
+        )
+    }
+
+    /// On what a session missed: each character heard and shown again, then
+    /// copied in groups with what it was taken for, two together and then as
+    /// many as the session's groups had, at the speed of that session.
+    pub fn on_missed(missed: &Missed, rng: &mut impl Rng) -> Self {
+        Self::drill(
+            LessonKind::Missed,
+            missed.practised(),
+            missed.beside.clone(),
+            Some(missed.speed),
+            missed.length,
+            rng,
+        )
+    }
+
+    /// The same lesson over again, in another order.
+    pub fn again(&self, rng: &mut impl Rng) -> Self {
+        match self.kind {
+            LessonKind::First => Self::on(&self.letters, self.old.len(), rng),
+            kind => {
+                let (new, old) = (self.new.clone(), self.old.clone());
+                Self::drill(kind, new, old, self.speed, self.longest, rng)
+            }
+        }
+    }
+
+    fn drill(
+        kind: LessonKind,
+        new: Vec<char>,
+        old: Vec<char>,
+        speed: Option<(f64, f64)>,
+        longest: usize,
+        rng: &mut impl Rng,
+    ) -> Self {
+        // The keys in an order of their own, so that where one is says
+        // nothing of whether the lesson is about it.
+        let mut letters: Vec<char> = new.iter().chain(&old).copied().collect();
+        letters.sort_unstable();
+        letters.dedup();
+        let mut tasks: Vec<LessonTask> = new.iter().copied().map(LessonTask::Meet).collect();
+        let lengths = if kind == LessonKind::Missed {
+            vec![(MISSED_PAIRS, 2), (MISSED_GROUPS, longest)]
+        } else {
+            let asks = MEET_TELLS * new.len();
+            let others = if old.is_empty() { 0 } else { old.len().max(3) };
+            tasks.extend(
+                tells(&old, &new, asks, others, rng)
+                    .into_iter()
+                    .map(LessonTask::Tell),
+            );
+            vec![(MEET_PAIRS, longest)]
+        };
+        for (count, length) in lengths {
+            tasks.extend(
+                groups(&letters, &new, count, length, rng)
+                    .into_iter()
+                    .map(LessonTask::Copy),
+            );
+        }
+        Self {
+            kind,
+            letters,
+            new,
+            old,
+            speed,
+            longest,
+            tasks,
+            at: 0,
+            typed: String::new(),
+            copied: Vec::new(),
+        }
+    }
+
+    /// A first lesson on `letters`, those from `new_from` on not met before.
     fn on(letters: &[char], new_from: usize, rng: &mut impl Rng) -> Self {
         let (old, new) = letters.split_at(new_from);
         let mut tasks: Vec<LessonTask> = new.iter().copied().map(LessonTask::Meet).collect();
         if !new.is_empty() {
-            tasks.extend(tells(old, new, rng).into_iter().map(LessonTask::Tell));
+            let new_ones = if old.is_empty() { TELLS } else { TELLS / 2 };
+            tasks.extend(
+                tells(old, new, new_ones, TELLS - new_ones, rng)
+                    .into_iter()
+                    .map(LessonTask::Tell),
+            );
             for (count, length) in GROUPS {
                 tasks.extend(
                     groups(letters, new, count, length, rng)
@@ -109,12 +247,53 @@ impl Lesson {
             }
         }
         Self {
+            kind: LessonKind::First,
             letters: letters.to_vec(),
+            new: new.to_vec(),
+            old: old.to_vec(),
+            speed: None,
+            longest: GROUPS[GROUPS.len() - 1].1,
             tasks,
             at: 0,
             typed: String::new(),
             copied: Vec::new(),
         }
+    }
+
+    /// What it is for.
+    pub fn kind(&self) -> LessonKind {
+        self.kind
+    }
+
+    /// The characters it is about.
+    pub fn about(&self) -> &[char] {
+        &self.new
+    }
+
+    /// What it is sent with, of the learner's `own` settings: a first lesson
+    /// sounds as [`lesson_settings`] has it, and a later one as practice
+    /// does, at the speed practice was last sent at, with nothing else on
+    /// the band.
+    pub fn sound(&self, own: &TrainingSettings) -> TrainingSettings {
+        if self.kind == LessonKind::First {
+            return lesson_settings(own);
+        }
+        let mut settings = own.clone();
+        let tone = settings.range(RangeSetting::SideTone);
+        let char_speed = settings.range(RangeSetting::CharWpm).min;
+        let effective = settings.range(RangeSetting::EffectiveWpm).min;
+        let (char_wpm, effective_wpm) = self.speed.unwrap_or((char_speed, effective));
+        steady(
+            &mut settings,
+            char_wpm,
+            effective_wpm.min(char_wpm),
+            if tone.linked {
+                tone.min
+            } else {
+                f64::midpoint(tone.min, tone.max)
+            },
+        );
+        settings
     }
 
     /// The letters it can send, and so the keys that answer it.
@@ -230,21 +409,41 @@ impl Lesson {
     }
 }
 
-/// The letters to tell apart, in the order they are sent: every new letter
-/// alike, and where there are others, as many of those as of the new.
-fn tells(old: &[char], new: &[char], rng: &mut impl Rng) -> Vec<char> {
+/// The letters to tell apart, in the order they are sent: `new_ones` of the
+/// new, every one alike, and `old_ones` of the others.
+fn tells(
+    old: &[char],
+    new: &[char],
+    new_ones: usize,
+    old_ones: usize,
+    rng: &mut impl Rng,
+) -> Vec<char> {
     let mut old = old.to_vec();
     shuffle(&mut old, rng);
-    let new_ones = if old.is_empty() { TELLS } else { TELLS / 2 };
     let mut sent: Vec<char> = new.iter().copied().cycle().take(new_ones).collect();
-    sent.extend(old.iter().copied().cycle().take(TELLS - new_ones));
+    sent.extend(old.iter().copied().cycle().take(old_ones));
     shuffle(&mut sent, rng);
     sent
 }
 
-/// `count` groups of `length` letters, each with one of the `new` in it and
-/// none the same as the one before it, so an answer is never the last one
-/// over again.
+/// Up to `count` of `known` that sound most like `character`: the fewest
+/// dits and dahs to change, add or drop. Of two alike, the later in `known`,
+/// the fresher of a level's characters.
+pub(crate) fn sounding_like(character: char, known: &[char], count: usize) -> Vec<char> {
+    let own = morse_for(character).unwrap_or_default();
+    let mut near: Vec<(u32, char)> = known
+        .iter()
+        .rev()
+        .filter(|ch| **ch != character)
+        .filter_map(|ch| Some((edit_distance(own, morse_for(*ch)?), *ch)))
+        .collect();
+    near.sort_by_key(|(apart, _)| *apart);
+    near.into_iter().map(|(_, ch)| ch).take(count).collect()
+}
+
+/// `count` groups of `length` letters, each with one of the `new` in it, in
+/// turn, and none the same as the one before it, so an answer is never the
+/// last one over again.
 fn groups(
     letters: &[char],
     new: &[char],
@@ -253,10 +452,12 @@ fn groups(
     rng: &mut impl Rng,
 ) -> Vec<String> {
     let mut sent: Vec<String> = Vec::with_capacity(count);
-    for _ in 0..count {
+    let mut turns = new.to_vec();
+    shuffle(&mut turns, rng);
+    for turn in 0..count {
         let mut group: Vec<char> = (0..length).map(|_| letters[pick(letters, rng)]).collect();
         let kept = pick(&group, rng);
-        group[kept] = new[pick(new, rng)];
+        group[kept] = turns[turn % turns.len()];
         if sent
             .last()
             .is_some_and(|last| last.chars().eq(group.iter().copied()))
@@ -312,11 +513,16 @@ pub fn lesson_settings(own: &TrainingSettings) -> TrainingSettings {
 /// One speed, one pitch and one strength, keyed as a keyer keys, with
 /// nothing on the band but the letters.
 fn sound_as_a_lesson(settings: &mut TrainingSettings) {
+    steady(settings, CHAR_WPM, GROUP_WPM, TONE_HZ);
+}
+
+/// The same at these speeds and this pitch.
+fn steady(settings: &mut TrainingSettings, char_wpm: f64, effective_wpm: f64, tone_hz: f64) {
     settings.playback.link_char_to_effective = false;
     for (which, value) in [
-        (RangeSetting::CharWpm, CHAR_WPM),
-        (RangeSetting::EffectiveWpm, GROUP_WPM),
-        (RangeSetting::SideTone, TONE_HZ),
+        (RangeSetting::CharWpm, char_wpm),
+        (RangeSetting::EffectiveWpm, effective_wpm),
+        (RangeSetting::SideTone, tone_hz),
         (RangeSetting::Volume, VOLUME_MAX),
     ] {
         settings.set_range_linked(which, true);
@@ -443,6 +649,97 @@ mod tests {
             assert_eq!(lesson.outcome(), Some(right));
         }
         lesson.next();
+    }
+
+    /// A character just brought in is heard and shown first, then told from
+    /// the ones that sound most like it, then copied in pairs, every pair
+    /// with it in.
+    #[test]
+    fn a_new_character_is_met_beside_what_sounds_most_like_it() {
+        let known = ['K', 'M', 'U', 'R', 'E', 'I', 'H'];
+        for seed in 0..200 {
+            let lesson = Lesson::meet('S', &known, None, &mut SplitMix64::new(seed));
+            assert_eq!(lesson.kind(), LessonKind::Meet('S'));
+            // A dit more or less makes S an H or an I, and one dah for a dit
+            // an R or a U: of those two, the one brought in later.
+            assert_eq!(lesson.letters(), ['H', 'I', 'R', 'S']);
+            assert_eq!(lesson.tasks[0], LessonTask::Meet('S'));
+            let told = |letter| {
+                let tell = LessonTask::Tell(letter);
+                lesson.tasks.iter().filter(|task| **task == tell).count()
+            };
+            assert_eq!((told('S'), told('H'), told('I'), told('R')), (3, 1, 1, 1));
+            let pairs: Vec<String> = lesson.tasks[7..].iter().map(LessonTask::sent).collect();
+            assert_eq!(pairs.len(), 5);
+            assert!(
+                pairs
+                    .iter()
+                    .all(|pair| pair.len() == 2 && pair.contains('S'))
+            );
+            // Over again, it is the same lesson in another order.
+            let again = lesson.again(&mut SplitMix64::new(seed + 1));
+            assert_eq!(again.letters(), lesson.letters());
+            assert_eq!((again.kind(), again.at()), (lesson.kind(), 0));
+            assert_eq!(again.tasks.len(), lesson.tasks.len());
+        }
+    }
+
+    /// The later lessons sound as practice does, at its speed and in its
+    /// tone, on a band with nothing else on it.
+    /// What was missed was missed in groups, so it is groups that practise
+    /// it: every one with a missed character in it, each of those in turn,
+    /// and as long in the end as the session's were.
+    #[test]
+    fn what_was_missed_is_practised_in_groups_as_long_as_the_sessions() {
+        for (seed, length) in (0..60).flat_map(|seed| [(seed, 2), (seed, 4), (seed, 5)]) {
+            let missed = Missed {
+                missed: vec!['S', 'U'],
+                slow: vec!['5'],
+                beside: vec!['H', 'V'],
+                speed: (22.0, 16.0),
+                length,
+            };
+            let mut rng = SplitMix64::new(seed);
+            let lesson = Lesson::on_missed(&missed, &mut rng);
+            for lesson in [lesson.again(&mut rng), lesson] {
+                assert_eq!(lesson.tasks[..3], ['S', 'U', '5'].map(LessonTask::Meet));
+                let groups: Vec<String> = lesson.tasks[3..]
+                    .iter()
+                    .map(|task| match task {
+                        LessonTask::Copy(group) => group.clone(),
+                        other => panic!("{other:?} among the groups"),
+                    })
+                    .collect();
+                let lengths: Vec<usize> = groups.iter().map(String::len).collect();
+                assert_eq!(lengths[..MISSED_PAIRS], [2; MISSED_PAIRS]);
+                assert_eq!(lengths[MISSED_PAIRS..], [length; MISSED_GROUPS]);
+                assert!(groups.iter().all(|group| group.contains(['S', 'U', '5'])));
+                for ch in ['S', 'U', '5'] {
+                    let holding = groups.iter().filter(|group| group.contains(ch)).count();
+                    assert!(holding >= 3, "{ch} in {groups:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_later_lesson_sounds_as_practice_does_on_a_clean_band() {
+        let mut own = TrainingSettings::default();
+        own.band.master_volume = 0.3;
+        let mut rng = SplitMix64::new(1);
+        for (speed, sent_at) in [(Some((24.0, 18.0)), (24.0, 18.0)), (None, (15.0, 15.0))] {
+            let lesson = Lesson::meet('S', &['K', 'M'], speed, &mut rng);
+            let sound = lesson.sound(&own).clamp();
+            for seed in 0..20 {
+                let station = resolve_station(&sound, &mut SplitMix64::new(seed));
+                assert_eq!((station.char_wpm, station.effective_wpm), sent_at);
+            }
+            assert!(!sound.band.noise_enabled && !sound.band.qrn_enabled);
+            assert!(!sound.band.qsb_enabled);
+            assert!((sound.band.master_volume - 0.3).abs() < 1e-12);
+        }
+        let first = first(1).sound(&own);
+        assert_eq!(first, lesson_settings(&own));
     }
 
     #[test]

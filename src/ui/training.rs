@@ -38,6 +38,9 @@ pub fn TrainingProgress(
     focused: usize,
     total: usize,
     playing: bool,
+    /// The group just answered, with a mistake in it, is sent once more.
+    #[props(default)]
+    reviewing: bool,
     /// The box in focus is the one being answered ([`focused_box_open`]).
     open: bool,
     repeat_total: u32,
@@ -57,6 +60,8 @@ pub fn TrainingProgress(
         format!("Sending {send_index} of {repeat_total}")
     } else if playing {
         "Sending".to_string()
+    } else if reviewing {
+        "Once more".to_string()
     } else if open {
         "Your turn".to_string()
     } else {
@@ -65,7 +70,7 @@ pub fn TrainingProgress(
         // nobody's turn yet.
         "Next group…".to_string()
     };
-    let dot = if playing {
+    let dot = if playing || reviewing {
         StatusDot::Live
     } else if open && !paused {
         StatusDot::Ready
@@ -347,6 +352,12 @@ fn OpenCard(
     live: bool,
     send_badge: Option<String>,
     placeholder: &'static str,
+    /// Enter goes on from the missed group shown above, though the box
+    /// takes no typing yet.
+    goes_on: bool,
+    /// No group is left to answer: the last one is being sent once more.
+    /// The box stays, for Enter to go on from, and says so.
+    over: bool,
     draft: AnswerDraft,
     on_confirm: EventHandler<()>,
 ) -> Element {
@@ -358,21 +369,36 @@ fn OpenCard(
         }
     }));
     rsx! {
-        div { id: "group-card-{idx}", class: "group focused",
+        div {
+            id: if over { "group-card-over".to_string() } else { format!("group-card-{idx}") },
+            class: "group focused",
             div { class: "row-between",
                 div { class: "row", style: "gap: 0.35rem;",
-                    span { class: "badge current", "{idx + 1}" }
+                    span { class: "badge current",
+                        if over {
+                            "End"
+                        } else {
+                            "{idx + 1}"
+                        }
+                    }
                     if let Some(badge) = send_badge {
                         span { class: "badge current", "{badge}" }
                     }
                 }
-                span { class: "sent", "•••" }
+                // Unseen at the end, but there: the row keeps its height, and
+                // the keypad under it its place.
+                span {
+                    class: "sent",
+                    visibility: if over { "hidden" },
+                    "•••"
+                }
             }
             AnswerBox {
                 idx,
                 sent,
                 live,
                 placeholder,
+                goes_on,
                 draft,
                 on_confirm,
             }
@@ -381,20 +407,20 @@ fn OpenCard(
 }
 
 /// The group just answered, dimmed, above the open one: what was sent, what
-/// you copied, and whether it was right.
+/// you copied, and whether it was right. While a missed one is sent once
+/// more it is what to look at, and is not dimmed.
 #[component]
-fn PreviousCard(idx: usize, sent: String, received: String) -> Element {
+fn PreviousCard(idx: usize, sent: String, received: String, reviewing: bool) -> Element {
     let received = received.trim().to_ascii_uppercase();
     let correct = received.eq_ignore_ascii_case(&sent);
     rsx! {
-        div { id: "group-card-{idx}", class: "group done",
+        div {
+            id: "group-card-{idx}",
+            class: if reviewing { "group done review" } else { "group done" },
             div { class: "row-between",
                 span { class: "badge", "{idx + 1}" }
-                div { class: "row", style: "gap: 0.4rem;",
-                    span { class: "sent", "{sent}" }
-                    span { class: if correct { "badge good" } else { "badge bad" },
-                        Icon { name: if correct { IconName::Check } else { IconName::X } }
-                    }
+                span { class: if correct { "badge good" } else { "badge bad" },
+                    Icon { name: if correct { IconName::Check } else { IconName::X } }
                 }
             }
             div { style: "margin-top: 0.5rem;",
@@ -423,6 +449,7 @@ fn AnswerBox(
     sent: String,
     live: bool,
     placeholder: &'static str,
+    goes_on: bool,
     draft: AnswerDraft,
     on_confirm: EventHandler<()>,
 ) -> Element {
@@ -458,6 +485,14 @@ fn AnswerBox(
             // them out of the box.
             onkeydown: move |e| {
                 if !live {
+                    // Enter goes on from a missed group being shown.
+                    if goes_on
+                        && e.key() == Key::Enter
+                        && !e.is_auto_repeating()
+                        && !input_method.has(&e)
+                    {
+                        on_confirm.call(());
+                    }
                     // Typing is turned away; a key that types nothing is
                     // the page's as ever, so the keyboard can still leave
                     // the box for the buttons.
@@ -566,16 +601,21 @@ fn group_rows() -> Vec<PadRow> {
 
 /// What a character key is called: its id, and what a screen reader says.
 fn pad_name(ch: char) -> (String, String) {
-    let word = match ch {
-        '/' => "slash",
-        ',' => "comma",
-        '.' => "period",
-        '?' => "question mark",
-        '=' => "equals",
-        '+' => "plus",
-        _ => return (control_id("key", &ch.to_string()), ch.to_string()),
-    };
-    (control_id("key", word), word.to_string())
+    let name = char_name(ch);
+    (control_id("key", &name), name)
+}
+
+/// What a character is called, aloud and in the page: a mark by its word.
+pub(crate) fn char_name(ch: char) -> String {
+    match ch {
+        '/' => "slash".to_string(),
+        ',' => "comma".to_string(),
+        '.' => "period".to_string(),
+        '?' => "question mark".to_string(),
+        '=' => "equals".to_string(),
+        '+' => "plus".to_string(),
+        _ => ch.to_string(),
+    }
 }
 
 /// What a key is called and shows: its id, what a screen reader says, what
@@ -635,7 +675,15 @@ fn pad_face(key: &PadKey) -> (String, String, String, &'static str) {
 /// builds, and on the web and desktop whenever the device has a touch
 /// screen. A desktop with only a mouse and keyboard has no use for it.
 #[component]
-pub(crate) fn Keypad(open: bool, rows: Vec<PadRow>, on_key: Callback<PadKey>) -> Element {
+pub(crate) fn Keypad(
+    open: bool,
+    /// Next is open by itself, while the rest wait: it goes on from a missed
+    /// group being shown.
+    #[props(default)]
+    goes_on: bool,
+    rows: Vec<PadRow>,
+    on_key: Callback<PadKey>,
+) -> Element {
     let class = if TOUCH_BUILD {
         "keypad"
     } else {
@@ -650,6 +698,7 @@ pub(crate) fn Keypad(open: bool, rows: Vec<PadRow>, on_key: Callback<PadKey>) ->
     let key = move |pressed: PadKey| {
         let (id, label, text, class) = pad_face(&pressed);
         let sends = matches!(pressed, PadKey::Send(_));
+        let closed = !(open || goes_on && pressed == PadKey::Next);
         let clicked = pressed.clone();
         let (down_on, clicked_on) = (id.to_string(), id.to_string());
         rsx! {
@@ -658,7 +707,7 @@ pub(crate) fn Keypad(open: bool, rows: Vec<PadRow>, on_key: Callback<PadKey>) ->
                 class,
                 r#type: "button",
                 aria_label: label,
-                disabled: html_bool(!open),
+                disabled: html_bool(closed),
                 onpointerdown: move |e| {
                     // Nor does the focus move, or any mouse event follow
                     // to move it: the box keeps it.
@@ -731,6 +780,10 @@ pub fn TrainingView(
     confirmed: Vec<bool>,
     focused: usize,
     playing: bool,
+    /// The current group, answered with a mistake, is sent once more with
+    /// its answer shown.
+    #[props(default)]
+    reviewing: bool,
     locked: bool,
     repeat_total: u32,
     repeat_done: u32,
@@ -805,8 +858,11 @@ pub fn TrainingView(
         keys.stop();
     }));
 
+    let over = reviewing && open == current;
     let placeholder = if paused {
         "Paused"
+    } else if over {
+        "No more groups"
     } else if countdown.is_some() {
         "Get ready…"
     } else if awaiting_play {
@@ -818,12 +874,21 @@ pub fn TrainingView(
     } else {
         "Waiting…"
     };
-    let previous = open
-        .checked_sub(1)
-        .filter(|&idx| confirmed.get(idx).copied().unwrap_or(false));
+    // The missed group being sent once more is shown there, the last one
+    // too, which has no group after it to stand above.
+    let previous = if reviewing {
+        Some(current)
+    } else {
+        open.checked_sub(1)
+            .filter(|&idx| confirmed.get(idx).copied().unwrap_or(false))
+    };
     let on_key = use_callback(move |pressed: PadKey| {
         let keyed = MonoMs(mono_ms());
         if !live {
+            // Next goes on from a missed group being shown, as Enter does.
+            if reviewing && pressed == PadKey::Next {
+                on_confirm.call(());
+            }
             return;
         }
         match pressed {
@@ -873,7 +938,16 @@ pub fn TrainingView(
         div { style: "display: contents;",
             div { class: "card",
                 div { class: "train-head",
-                    p { class: "muted train-hint", "{hint}" }
+                    p { class: "muted train-hint",
+                        if reviewing {
+                            // By the keys that answer a group: Next where
+                            // there is a keypad, and Enter.
+                            span { class: if !TOUCH_BUILD { "touch-only" }, "Next or " }
+                            "Enter skips the replay."
+                        } else {
+                            "{hint}"
+                        }
+                    }
                     if let Some(speed) = speed {
                         span {
                             class: match speed.change {
@@ -912,6 +986,7 @@ pub fn TrainingView(
                                 idx,
                                 sent: groups.get(idx).cloned().unwrap_or_default(),
                                 received: inputs.get(idx).cloned().unwrap_or_default(),
+                                reviewing,
                             }
                         } else {
                             div { class: "group placeholder",
@@ -926,12 +1001,14 @@ pub fn TrainingView(
                         send_badge: (playing && repeat_total > 1)
                             .then(|| format!("Send {send_index}/{repeat_total}")),
                         placeholder,
+                        goes_on: reviewing,
+                        over,
                         draft,
                         on_confirm,
                     }
                 }
             }
-            Keypad { open: live, rows: group_rows(), on_key }
+            Keypad { open: live, goes_on: reviewing, rows: group_rows(), on_key }
             // End session, and Discard, which asks once more first
             // ([`crate::ui::discard`]). Keep it puts the cursor back in the
             // open box.
@@ -1066,9 +1143,9 @@ mod tests {
 
     /// A session is drawn as the stylesheet's rule for short phones names it
     /// (`styles_tests.rs`): its root is a `.train`, and the group answered a
-    /// `.group.done` with what was sent in its top row beside the mark, then
-    /// its comparison, the sent group over the copy, a box for every
-    /// character typed past the end. A class renamed, or a wrapper put in,
+    /// `.group.done` with its number and the mark in its top row, then its
+    /// comparison, the sent group over the copy, a box for every character
+    /// typed past the end. What was sent is there and nowhere else. A class renamed, or a wrapper put in,
     /// would leave the keypad's last row under the foot of a 360×640 phone.
     #[test]
     fn a_session_is_drawn_as_the_rule_for_short_phones_names_it() {
@@ -1082,10 +1159,8 @@ mod tests {
             ui.press_enter("group-input-0");
             let html = ui.html();
             assert!(html.contains(r#"<div class="stack train">"#), "{html}");
-            let top_row = format!(
-                r#"<div id="group-card-0" class="group done"><div class="row-between"><span class="badge">1</span><div class="row" style="gap: 0.4rem;"><span class="sent">{sent}</span>"#
-            );
-            assert!(html.contains(&top_row), "{html}");
+            let top_row = r#"<div id="group-card-0" class="group done"><div class="row-between"><span class="badge">1</span><span class="badge bad">"#;
+            assert!(html.contains(top_row), "{html}");
             let sent_row: String = sent
                 .chars()
                 .map(|ch| format!(r#"<span class="ch sent-row">{ch}</span>"#))
@@ -1104,6 +1179,57 @@ mod tests {
                 "{copy}"
             );
         });
+    }
+
+    /// A group with a mistake stays up with what was sent and is sent once
+    /// more before the next goes out, and the keys that answer a group, Next
+    /// and Enter, go straight on from it. The last group is no different,
+    /// and the results follow.
+    #[test]
+    fn a_missed_group_is_shown_and_sent_once_more() {
+        for skipped in [None, Some("next"), Some("enter")] {
+            run(|| async move {
+                let mut settings = test_settings();
+                settings.playback.replay_missed = true;
+                let (mut ui, recorder) = Ui::app_with_settings(settings);
+                ui.click("btn-start-training");
+                for index in 0..2 {
+                    assert!(ui.run_until(5_000, |ui| ui.has("Your turn")).await);
+                    let before = recorder.texts();
+                    let field = format!("group-input-{index}");
+                    ui.type_into(&field, "##");
+                    ui.press_enter(&field);
+                    assert!(ui.has("Once more"), "{}", ui.html());
+                    assert!(ui.has("Enter skips the replay."));
+                    assert!(ui.has(r#"class="group done review""#));
+                    assert_eq!(ui.has("No more groups"), index == 1);
+                    assert!(ui.input_tag("key-k").contains("disabled"));
+                    assert!(!ui.input_tag("key-next").contains("disabled"));
+                    ui.advance(700).await;
+                    assert_eq!(recorder.texts(), before, "time to read it first");
+                    match skipped {
+                        Some("next") => ui.click("key-next"),
+                        Some(_) => ui.press_enter("group-input-1"),
+                        _ => {
+                            let sent = before.last().expect("a group").clone();
+                            let replayed = [before, vec![sent]].concat();
+                            assert!(
+                                ui.run_until(3_000, |_| recorder.texts() == replayed).await,
+                                "{:?}",
+                                recorder.texts()
+                            );
+                            assert!(ui.has("Once more"));
+                            assert!(ui.run_until(5_000, |ui| !ui.has("Once more")).await);
+                            continue;
+                        }
+                    }
+                    assert!(!ui.has("Once more"), "{}", ui.html());
+                }
+                assert!(ui.run_until(5_000, |ui| ui.has("Session complete")).await);
+                let sessions = ui.store.load_sessions();
+                assert_eq!(sessions[0].groups.len(), 2, "no replay is scored");
+            });
+        }
     }
 
     /// In every group mode, with no pause after a group or one, Enter leaves

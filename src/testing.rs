@@ -171,6 +171,18 @@ impl GroupSource for Scripted {
     fn learn(&mut self, _: cw_core::Answered<'_>) {}
 }
 
+/// A session under `settings` copied whole, `groups` of K and M, kept as one
+/// of its level: its newest character heard often enough to be judged.
+pub fn whole_session(settings: &TrainingSettings, date: &str, groups: usize) -> SessionResult {
+    SessionResult {
+        char_set_mode: settings.curriculum.char_set_mode,
+        level: settings.active_level(),
+        digits_level: settings.level(cw_core::LevelAxis::Digits),
+        alphabet_fingerprint: settings.alphabet_fingerprint(),
+        ..stored_session(date, &vec![("KM", "KM"); groups])
+    }
+}
+
 /// One finished session, the way the app stores it: each group sent, and
 /// answered half a second after its send.
 pub fn stored_session(date: &str, sent: &[(&str, &str)]) -> SessionResult {
@@ -348,6 +360,9 @@ pub fn test_settings() -> TrainingSettings {
     settings.playback.group_timeout = 5.0;
     // Sessions start sending at once; the count down has tests of its own.
     settings.playback.countdown_sec = 0;
+    // A missed group goes straight on to the next; its replay has tests of
+    // its own.
+    settings.playback.replay_missed = false;
     settings.playback.lock_input_during_group_playback = true;
     settings.playback.group_repeat_min = 1;
     settings.playback.group_repeat_max = 1;

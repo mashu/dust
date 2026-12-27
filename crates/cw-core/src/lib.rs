@@ -23,8 +23,10 @@ mod learner_sim;
 mod lesson;
 mod level;
 mod machine;
+mod missed;
 mod mono;
 mod morse;
+mod newcomer;
 mod numeric;
 mod overheard;
 mod recognition;
@@ -47,8 +49,8 @@ mod unknown;
 pub use alignment::{AlignmentPair, CopyTally, LetterAccuracy, SKIPPED, align_group};
 pub use auto_level::{
     AutoLevelChange, AutoLevelCounters, AutoLevelProgress, Completion, CountersKey, CountersUpdate,
-    apply_auto_level, auto_level_progress, complete_result, complete_session, evaluate_auto_level,
-    level_up_line,
+    Evidence, HeldTo, apply_auto_level, auto_level_progress, complete_result, complete_session,
+    evaluate_auto_level, level_up_line,
 };
 pub use belief::{Estimate, EstimatePoint, EstimateReading};
 pub use board::{
@@ -92,14 +94,18 @@ pub use keyer::{
     KeyedLetter, Keyer, KeyerMode, KeyerOutput, Paddle, ToneEdge, paddle_from_bracket,
 };
 pub use lesson::{
-    LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonTask, lesson_letters, lesson_settings,
-    start_as_shipped, start_from_lesson, starts_from_lesson,
+    LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonKind, LessonTask, lesson_letters,
+    lesson_settings, start_as_shipped, start_from_lesson, starts_from_lesson,
 };
 pub use machine::{
     AUTO_CONFIRM_DELAY_MS, AnswerClose, GroupSource, SessionEffect, SessionEvent, SessionMachine,
 };
+pub use missed::Missed;
 pub use mono::MonoMs;
 pub use morse::{MAX_DIGITS_LEVEL, morse_for};
+pub use newcomer::{
+    ENOUGH_TRIES, FAIR_TRY, FAR_BEHIND, KEEPS_UP_WITHIN, Newcomer, Standing, to_meet,
+};
 pub use overheard::{OverheardQsos, OverheardTurn, QsoKind, overhear};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use recognition::first_key_late_ms;

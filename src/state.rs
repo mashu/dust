@@ -217,8 +217,10 @@ pub struct AppCtx {
     pub entry: ContestEntry,
     /// The guided setup, while it is open.
     pub tour: Signal<Option<Tour>>,
-    /// The first lesson, while its screen is up.
+    /// The lesson, while its screen is up.
     pub lesson: Signal<Option<Lesson>>,
+    /// The screen the lesson was opened from, and leads back to.
+    pub lesson_from: Signal<Screen>,
     /// The learner has put practice back on its standard settings after a
     /// lesson had it start from there: no lesson does so again until the
     /// next launch.
@@ -362,6 +364,7 @@ impl AppCtx {
                 announced: Signal::new(None),
                 result: Signal::new(None),
                 auto_message: Signal::new(None),
+                lesson_from: Signal::new(Screen::Home),
                 toasts: Toasts::new(),
                 preview: Signal::new(Preview::Idle),
                 stream_heard: Signal::new(Vec::new()),
@@ -6244,15 +6247,21 @@ mod tests {
         let mut settings = TrainingSettings::default();
         settings.auto_level.auto_adjust_level = true;
         settings.auto_level.auto_adjust_above_threshold_count = 3;
-        settings.curriculum.num_groups = 2;
+        settings.curriculum.char_set_mode = cw_core::CharSetMode::Koch;
+        settings.curriculum.level = 1;
         let key = cw_core::CountersKey::of(&settings);
         let mut session = day(2);
+        session.groups = vec![
+            cw_core::GroupResult {
+                sent: "KM".into(),
+                received: "KM".into(),
+                correct: true,
+            };
+            12
+        ];
         session.accuracy = 1.0;
-        session.groups = vec![cw_core::GroupResult {
-            sent: "KM".into(),
-            received: "KM".into(),
-            correct: true,
-        }];
+        (session.char_set_mode, session.level) = (cw_core::CharSetMode::Koch, 1);
+        session.alphabet_fingerprint = settings.alphabet_fingerprint();
         let store = Rc::new(MemoryStore::default());
         let tab = Tab::on(&store);
         let open = tab.act(|ctx| ctx.mark_running(false));

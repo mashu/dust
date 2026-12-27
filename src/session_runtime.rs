@@ -189,7 +189,13 @@ impl RunMachine for Groups {
         let store = ctx.app().store;
         let session = live.machine.session();
         let run = store.load_auto_counters(&CountersKey::of(session.settings()));
-        let done = complete_session(session, run, now_ms(), live.started_on.clone());
+        let done = complete_session(
+            session,
+            &ctx.sessions.peek(),
+            run,
+            now_ms(),
+            live.started_on.clone(),
+        );
         (done.result, (done.counters, done.change))
     }
 
@@ -2471,6 +2477,8 @@ mod tests {
             settings.auto_level.auto_adjust_level = true;
             settings.auto_level.auto_adjust_above_threshold_count = 1;
             settings.auto_level.auto_adjust_threshold = 50.0;
+            // Enough of the newest letter to judge it by.
+            settings.curriculum.num_groups = 20;
             settings.curriculum.level = 1;
             let mut h = Harness::with_settings(settings);
             h.start_training();
@@ -2499,6 +2507,8 @@ mod tests {
             settings.auto_level.auto_adjust_level = true;
             settings.auto_level.auto_adjust_above_threshold_count = 1;
             settings.auto_level.auto_adjust_threshold = 50.0;
+            // Enough of the newest letter to judge it by.
+            settings.curriculum.num_groups = 20;
             settings.curriculum.level = 1;
             let mut h = Harness::with_settings(settings);
             h.start_training();
@@ -2518,6 +2528,8 @@ mod tests {
             settings.auto_level.auto_adjust_level = true;
             settings.auto_level.auto_adjust_above_threshold_count = 5;
             settings.auto_level.auto_adjust_threshold = 50.0;
+            // Enough of the newest letter to judge it by.
+            settings.curriculum.num_groups = 20;
             let mut h = Harness::with_settings(settings.clone());
             h.start_training();
             h.play_through(60_000).await;
@@ -2526,7 +2538,8 @@ mod tests {
                 h.store.load_auto_counters(&CountersKey::of(&settings)),
                 AutoLevelCounters { above: 1, below: 0 }
             );
-            let progress = crate::persist::auto_progress(&*h.store, &settings).expect("progress");
+            let progress =
+                crate::persist::auto_progress(&*h.store, &settings, &[]).expect("progress");
             assert_eq!(progress.above_count, 1);
             assert_eq!(progress.above_target, 5);
         });
@@ -2553,7 +2566,7 @@ mod tests {
             let mut h = Harness::with_settings(now.clone());
             let run_now = AutoLevelCounters { above: 0, below: 2 };
             h.store.save_auto_counters(&CountersKey::of(&now), run_now);
-            let mut result = crate::testing::stored_session("2026-10-02", &[("KM", "KM")]);
+            let mut result = crate::testing::whole_session(&judged_by, "2026-10-02", 12);
             result.timestamp = now_ms() - 60_000;
             let cut = CutOff::Marked(OpenSession {
                 so_far: Some(Box::new(SoFar {
