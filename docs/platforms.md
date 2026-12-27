@@ -11,7 +11,9 @@ enables that feature itself for `--platform android`.
 
 Audio has full parity with the desktop app: `src/audio/native.rs` is compiled
 as-is, with cpal routing it to AAudio through
-[oboe](https://github.com/google/oboe) instead of ALSA. Building it compiles
+[oboe](https://github.com/google/oboe) instead of ALSA, but for the quick
+stream a paddle is played by (below), which is opened through oboe itself.
+Building it compiles
 oboe's C++ with the NDK toolchain, which is why an NDK is needed and not just
 the SDK.
 
@@ -202,9 +204,13 @@ has lately asked for, and 2 ms for the keyer's own timer to be late. Natively
 the callback places each edge on the frame it falls on
 ([`src/audio/mixer/sidetone.rs`](../src/audio/mixer/sidetone.rs)); the browser
 is told each edge ahead of time on its own clock
-([`SidetoneGate`](../src/audio/shape.rs)). Every element and space then sounds
-as long as it was keyed, on every platform, at the cost of about half a buffer
-of lag on average. A burst of keying that reaches the output late — the
+([`SidetoneGate`](../src/audio/shape.rs)). No browser says how far that clock
+jumps at a time, so it is read against the keyer's every 37 ms while the
+sidetone is up, and the lead is what the last two seconds show it to need
+([`ClockWatch`](../src/audio/shape.rs)): a stall costs the burst it falls in,
+and not every one after it. Every element and space then sounds as long as it
+was keyed, on every platform, at the cost of about half a buffer of lag on
+average. A burst of keying that reaches the output late — the
 squeeze that wakes a sleeping stream — keeps its own time, that much later,
 until the next quiet spell. iOS is asked for a 5 ms buffer: cpal cannot set
 one there, and the session's default would leave the sidetone some 25 ms
@@ -212,11 +218,31 @@ behind the paddle. The sidetone opens and closes along the keying
 envelope's edge, as a rig shapes its sidetone with its transmitter's, at a
 level of its own, half the limiter's knee.
 
+A tone that trails the hand by a dit is no use to key by, and most of that
+lag is the output's own, so a paddle there to be keyed asks for a shorter one
+(`MorseBackend::answer_quickly`), taken up while nothing plays:
+
+- **Android**, on Settings and the sending practice, and on every screen while
+  a MIDI paddle is plugged in: a low-latency stream, the phone's to itself
+  where it has that, at the phone's own rate, with two of the device's bursts
+  in its buffer and one more each time it runs dry
+  ([`src/audio/native/quick.rs`](../src/audio/native/quick.rs)). cpal cannot
+  ask for one: what it opens goes through the system's mixer and buffers sized
+  for music. A phone that refuses one plays by cpal's as before.
+- **The web app**, with the MIDI paddle on, on the same screens: an audio
+  context of the smallest buffer the browser has (`latencyHint: 0`).
+
+Listening alone keeps the ordinary stream or context, which asks less of the
+battery and does not run dry on a computer hard at work, as the smallest one
+did in a test with every core busy. The other systems have a short buffer
+whatever plays. Bluetooth headphones add a tenth of a second or more of their
+own, which no app can take away.
+
 That stream is closed once nothing has sounded for a second, away from
-Settings, so the phone (or a desktop's sound card and sound server) can rest
+Settings, the sending practice and a MIDI paddle that is plugged in, so the phone (or a desktop's sound card and sound server) can rest
 with the app open on a screen or in the background. The next send, band or
-paddle squeeze opens it again. Settings keeps it open for the paddle's first
-squeeze, and a session, or a run while it is not paused, holds it open. The
+paddle squeeze opens it again. Those keep it open for the paddle's first
+squeeze while the app is in sight, and a session, or a run while it is not paused, holds it open. The
 volume keys turn the media volume meanwhile, which Dust plays at: before
 Android 9 they would turn the ringer with no stream playing. The browser
 build suspends its audio the same way, once nothing is left to hear.

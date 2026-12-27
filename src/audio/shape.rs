@@ -3,6 +3,9 @@
 //! in one place so the desktop and the browser cannot drift apart — values
 //! that had to match used to be copied by hand.
 
+#[cfg(any(feature = "web", test))]
+use std::collections::VecDeque;
+
 use cw_core::TrainingSettings;
 
 /// How long a stopped send takes to reach silence: kept with the plans, as
@@ -164,13 +167,13 @@ impl GateEdge {
 /// at the start of whichever buffer comes next: every element and space a
 /// whole number of buffers long. What it plays exactly is what it is told
 /// ahead of time. So each edge goes on the context's clock a constant lead
-/// after the instant the keyer meant it for: the keyer's clock is read
-/// against the context's at the first edge after a quiet spell, and every
-/// edge of that burst is that far on. Should the context have run further
-/// ahead than the lead allows for, the rest of the burst moves along, and
-/// the bursts after allow for as much; a burst whose first edge comes late
-/// keeps its time from there; any other edge late sounds as soon as it
-/// can, the rest on time.
+/// after the instant the keyer meant it for: how far ahead of the keyer's
+/// clock the context's runs ([`ClockWatch`]) is read at the first edge after
+/// a quiet spell, and every edge of that burst is that far on, and the lead.
+/// Should the context then run further ahead than it had, the rest of the
+/// burst moves along; a burst whose first edge comes late keeps its time
+/// from there; any other edge late sounds as soon as it can, the rest on
+/// time. None of that outlives the burst: the next goes by a new reading.
 ///
 /// Each edge is drawn as straight lines along the keying envelope's edge,
 /// from wherever the gate stands as it begins, so one that turns the gate
@@ -180,9 +183,6 @@ impl GateEdge {
 pub struct SidetoneGate {
     /// Context seconds less keyer seconds, the lead included, for this burst.
     offset: Option<f64>,
-    /// How much further ahead than the lead the context has been seen to
-    /// run, which each burst allows for.
-    spread: f64,
     last: Option<GateEdge>,
 }
 
@@ -201,7 +201,7 @@ impl SidetoneGate {
     ) -> Option<(f64, Vec<GateStep>)> {
         let SidetoneClocks {
             now,
-            current,
+            ahead,
             soonest,
             lead,
         } = clocks;
@@ -209,20 +209,14 @@ impl SidetoneGate {
             return None;
         }
         // A held key is not a quiet one: its edges keep the burst's reading.
-        let quiet = self
-            .last
-            .is_none_or(|last| !last.on && keyed - last.keyed >= SIDETONE_QUIET_SEC);
+        let quiet = self.is_quiet(keyed);
         let mut offset = match self.offset {
             Some(offset) if !quiet => offset,
-            _ => current - now + lead + self.spread,
+            _ => ahead + lead,
         };
         // Where an edge keyed now would go, too soon: the context's clock
         // has run further ahead of the keyer's than the lead allows for.
-        let short = soonest - (now + offset);
-        if short > 0.0 {
-            offset += short;
-            self.spread = (self.spread + short).min(SIDETONE_LATE_MAX_SEC);
-        }
+        offset = offset.max(soonest - now);
         let mut at = keyed + offset;
         if at < soonest {
             if quiet && soonest - at <= SIDETONE_LATE_MAX_SEC {
@@ -245,19 +239,108 @@ impl SidetoneGate {
         });
         Some((at, edge_steps(from, on, at, rise, shape.smoothing)))
     }
+
+    /// Whether the key has been quiet for [`SIDETONE_QUIET_SEC`] at `now` on
+    /// the keyer's clock, or was never keyed: what is keyed next begins a
+    /// burst of its own.
+    pub fn is_quiet(&self, now: f64) -> bool {
+        self.last
+            .is_none_or(|last| !last.on && now - last.keyed >= SIDETONE_QUIET_SEC)
+    }
 }
 
 /// Where the keyer's clock and a browser's audio clock stand as an edge is
-/// keyed: the keyer's now; the context's now, and the soonest it will
-/// still play anything scheduled; and how far behind its instant an edge
-/// is meant to sound.
+/// keyed: the keyer's now; the furthest ahead of it the context's clock
+/// runs; the soonest, on the context's, that it will still play anything
+/// scheduled; and how much later than that furthest an edge is meant to
+/// sound.
 #[cfg(any(feature = "web", test))]
 #[derive(Clone, Copy, Debug)]
 pub struct SidetoneClocks {
     pub now: f64,
-    pub current: f64,
+    pub ahead: f64,
     pub soonest: f64,
     pub lead: f64,
+}
+
+/// How long a reading of a browser's clock is gone by.
+#[cfg(any(feature = "web", test))]
+const CLOCK_WATCH_SEC: f64 = 2.0;
+
+/// How many readings tell how far ahead the clock runs: enough to have
+/// caught it near the top of a jump.
+#[cfg(any(feature = "web", test))]
+const CLOCK_READINGS: usize = 12;
+
+/// How far ahead of the keyer's clock a browser's audio clock runs.
+///
+/// The context's clock stands still while a device buffer plays and then
+/// jumps past the next, or past several at once, so one reading says where
+/// it stands to within a jump, and how big its jumps are no browser says:
+/// the latency it reports is one buffer. An edge placed by one reading has
+/// to allow a whole jump more, in case it was taken at the bottom of one.
+/// Read again and again, the furthest ahead it is ever found is the top,
+/// and an edge placed from there is in time wherever in a jump it is keyed,
+/// with nothing to spare on it.
+///
+/// Only the last [`CLOCK_WATCH_SEC`] count: a clock that has fallen behind,
+/// its thread held up, is not taken to run ahead for good.
+#[cfg(any(feature = "web", test))]
+#[derive(Debug, Default)]
+pub struct ClockWatch {
+    /// The context's clock as last read, to tell one standing still.
+    read: Option<f64>,
+    /// How many readings have counted since the watch began, or the clock
+    /// last stood still.
+    readings: usize,
+    /// When each reading was taken and how far ahead the clock was, those a
+    /// later one was further ahead than left out: the first is the furthest.
+    ahead: VecDeque<(f64, f64)>,
+}
+
+#[cfg(any(feature = "web", test))]
+impl ClockWatch {
+    /// Read the clocks: the context's stands at `current` as the keyer's is
+    /// at `now`. A context's clock that has not moved since it was last read
+    /// is still being started, or read twice in one jump: neither tells how
+    /// far ahead it runs.
+    pub fn read(&mut self, now: f64, current: f64) {
+        let moved = self.read.is_some_and(|read| current > read);
+        self.read = Some(current);
+        if !moved {
+            return;
+        }
+        let ahead = current - now;
+        if self
+            .ahead
+            .front()
+            .is_some_and(|(_, furthest)| furthest - ahead > SIDETONE_LATE_MAX_SEC)
+        {
+            // It stood still for longer than any jump: what was read before
+            // it did is no guide to it now.
+            self.ahead.clear();
+            self.readings = 0;
+        }
+        while self.ahead.back().is_some_and(|(_, was)| *was <= ahead) {
+            self.ahead.pop_back();
+        }
+        self.ahead.push_back((now, ahead));
+        while self
+            .ahead
+            .front()
+            .is_some_and(|(at, _)| now - at > CLOCK_WATCH_SEC)
+        {
+            self.ahead.pop_front();
+        }
+        self.readings += 1;
+    }
+
+    /// The furthest ahead of the keyer's clock the context's has lately
+    /// been, once it has been read often enough to say.
+    pub fn furthest_ahead(&self) -> Option<f64> {
+        let (_, furthest) = self.ahead.front()?;
+        (self.readings >= CLOCK_READINGS).then_some(*furthest)
+    }
 }
 
 /// How an edge of the sidetone's gate moves: how long a whole one takes,
@@ -317,18 +400,77 @@ mod tests {
         smoothing: 0.75,
     };
 
-    /// A browser rendering 10 ms at a time, its clock `ahead` of the
-    /// keyer's: where both stand at `now`, with a lead that allows for one
-    /// buffer.
+    /// How much a browser in these tests renders at a time, and so how far
+    /// its clock jumps.
+    const JUMP: f64 = 0.01;
+
+    /// The clock of a browser that runs up to `ahead` of the keyer's, as it
+    /// reads at `now`: at the last of its jumps.
+    fn current(now: f64, ahead: f64) -> f64 {
+        ((now + ahead) / JUMP).floor() * JUMP
+    }
+
+    /// Where that browser's clock and the keyer's stand at `now`, with how
+    /// far ahead it runs known.
     fn clocks(now: f64, ahead: f64) -> SidetoneClocks {
-        let period = 0.01;
-        let current = ((now + ahead) / period).floor() * period;
         SidetoneClocks {
             now,
-            current,
-            soonest: current + QUANTUM,
-            lead: period + QUANTUM + 0.002,
+            ahead,
+            soonest: current(now, ahead) + QUANTUM,
+            lead: QUANTUM + 0.002,
         }
+    }
+
+    /// Read that browser's clock every 37 ms from `from` until `until`.
+    fn watch(watch: &mut ClockWatch, from: f64, until: f64, ahead: f64) {
+        let mut now = from;
+        while now < until {
+            watch.read(now, current(now, ahead));
+            now += 0.037;
+        }
+    }
+
+    /// Read often enough, a clock that jumps 10 ms at a time is known to
+    /// within a millisecond for how far ahead it runs, though no browser
+    /// says; and not before.
+    #[test]
+    fn a_browsers_clock_is_known_by_watching_it() {
+        let mut clock = ClockWatch::default();
+        assert_eq!(clock.furthest_ahead(), None);
+        watch(&mut clock, 1.0, 1.3, 0.3);
+        assert_eq!(clock.furthest_ahead(), None, "too few readings to say");
+        watch(&mut clock, 1.3, 3.0, 0.3);
+        let ahead = clock.furthest_ahead().expect("known");
+        assert!((0.299..=0.3 + 1e-9).contains(&ahead), "{ahead}");
+    }
+
+    /// A clock that falls behind, its thread held up for 40 ms, is known to
+    /// be behind once the readings from before are old; one put to sleep for
+    /// longer than a jump could be, as soon as it has been read anew.
+    #[test]
+    fn a_browsers_clock_that_fell_behind_is_known_for_it() {
+        let mut clock = ClockWatch::default();
+        watch(&mut clock, 1.0, 3.0, 0.3);
+        watch(&mut clock, 3.0, 5.2, 0.26);
+        let ahead = clock.furthest_ahead().expect("known");
+        assert!((0.259..=0.26 + 1e-9).contains(&ahead), "{ahead}");
+
+        watch(&mut clock, 9.0, 9.3, -3.0);
+        assert_eq!(clock.furthest_ahead(), None, "read anew after its sleep");
+        watch(&mut clock, 9.3, 10.0, -3.0);
+        let ahead = clock.furthest_ahead().expect("known");
+        assert!((-3.001..=-3.0 + 1e-9).contains(&ahead), "{ahead}");
+    }
+
+    /// A clock standing still, as one still being started does, says
+    /// nothing of how far ahead it runs.
+    #[test]
+    fn a_browsers_clock_standing_still_is_not_gone_by() {
+        let mut clock = ClockWatch::default();
+        for k in 0..40 {
+            clock.read(1.0 + f64::from(k) * 0.037, 0.5);
+        }
+        assert_eq!(clock.furthest_ahead(), None);
     }
 
     /// Edges keyed 37 ms apart are played 37 ms apart, to the sample, though
@@ -368,11 +510,31 @@ mod tests {
         let off = edge(&mut gate, false, 1.06, 1.06);
         assert!((off - on - 0.06).abs() < 1e-9, "{on} then {off}");
         let on = edge(&mut gate, true, 3.0, 3.0);
-        let latest = clocks(3.0, 0.3);
-        assert!(
-            on - latest.current <= latest.lead + 1e-9,
-            "{on} against {latest:?}"
-        );
+        let lead = clocks(3.0, 0.3).lead;
+        assert!((on - 3.3 - lead).abs() < 1e-9, "{on}");
+    }
+
+    /// A context whose clock runs further ahead in the middle of a burst
+    /// moves the rest of that burst along, and no burst after it.
+    #[test]
+    fn a_stall_delays_the_sidetone_no_longer_than_its_burst() {
+        let mut gate = SidetoneGate::default();
+        let mut edge = |on: bool, keyed: f64, clocks: SidetoneClocks| {
+            gate.edge(on, keyed, clocks, SHAPE).expect("an edge").0
+        };
+        edge(true, 1.0, clocks(1.0, 0.3));
+        let pushed = SidetoneClocks {
+            soonest: 1.06 + 0.34,
+            ..clocks(1.06, 0.3)
+        };
+        let off = edge(false, 1.06, pushed);
+        assert!((off - 1.4).abs() < 1e-9, "{off}");
+        let on = edge(true, 1.12, clocks(1.12, 0.3));
+        assert!((on - off - 0.06).abs() < 1e-9, "{off} then {on}");
+        edge(false, 1.18, clocks(1.18, 0.3));
+        let on = edge(true, 3.0, clocks(3.0, 0.3));
+        let lead = clocks(3.0, 0.3).lead;
+        assert!((on - 3.3 - lead).abs() < 1e-9, "{on}");
     }
 
     /// An edge that turns the gate back mid-edge goes on from where it

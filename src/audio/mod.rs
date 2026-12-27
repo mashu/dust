@@ -40,6 +40,20 @@ pub trait MorseBackend {
     /// does nothing.
     fn resume_from_gesture(&mut self) {}
 
+    /// Have the paddle's sidetone answer a squeeze as soon as the output
+    /// can be made to, `quick`, or keep the output as steady as the system
+    /// has it, not: for a paddle keyed by hand, where a tone that trails the
+    /// hand by a few hundredths of a second is hard to key by. The smallest
+    /// buffer is the first to run dry on a computer hard at work, so only
+    /// who keys one is given it.
+    ///
+    /// Taken up only while nothing sounds, and asked again each time the
+    /// player is opened or keyed. A browser's to do: the native player asks
+    /// its device for a small buffer whatever it plays.
+    fn answer_quickly(&mut self, quick: bool) {
+        let _ = quick;
+    }
+
     /// Bring the background layers in line with the settings, and the
     /// volume everything but the paddle's sidetone is played at; the
     /// sidetone comes at the level it is heard at.
@@ -240,6 +254,8 @@ pub mod fake {
         /// The output is asleep, as the native player's stream sleeps: until
         /// a band, a send or the sidetone wakes it.
         pub asleep: Cell<bool>,
+        /// The output was last asked to answer the paddle as soon as it can.
+        pub quick: Cell<bool>,
         /// How many times it was put to sleep.
         pub sleeps: Cell<u32>,
         /// What of the next send its stream skips, from and to so many
@@ -444,6 +460,10 @@ pub mod fake {
     }
 
     impl MorseBackend for FakePlayer {
+        fn answer_quickly(&mut self, quick: bool) {
+            self.recorder.quick.set(quick);
+        }
+
         fn apply_band(&mut self, settings: &TrainingSettings) {
             self.recorder.asleep.set(false);
             self.recorder

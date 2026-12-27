@@ -25,7 +25,7 @@ use cw_core::band::{BandChange, BandKey, FilterDesign, Qsb, Receiver};
 use cw_core::{PlannedTransmission, TrainingSettings, Transmission};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::{AudioContext, AudioContextState};
+use web_sys::{AudioContext, AudioContextOptions, AudioContextState};
 
 use super::ToneRequest;
 use super::epoch::{Epoch, Ticket};
@@ -61,6 +61,9 @@ pub struct MorsePlayer {
     /// Set while the context is suspended because nothing is playing, so
     /// the page coming back into view does not wake it for nothing.
     asleep: Rc<Cell<bool>>,
+    /// Whether the context was asked for the smallest buffer there is
+    /// ([`MorseBackend::answer_quickly`]).
+    quick: bool,
 }
 
 /// A send playing: when it was to be heard, on the app's clock.
@@ -170,9 +173,26 @@ fn claim_playback_session() {
     }
 }
 
+/// A context of the browser's own choice of buffer; or, `quick`, the
+/// smallest it has. One that takes no such wish gives its own.
+fn context(quick: bool) -> Result<AudioContext, String> {
+    if quick {
+        let options = AudioContextOptions::new();
+        options.set_latency_hint(&0.0.into());
+        if let Ok(ctx) = AudioContext::new_with_context_options(&options) {
+            return Ok(ctx);
+        }
+    }
+    AudioContext::new().map_err(|e| format!("AudioContext: {e:?}"))
+}
+
 impl MorsePlayer {
     pub fn new() -> Result<Self, String> {
-        let ctx = AudioContext::new().map_err(|e| format!("AudioContext: {e:?}"))?;
+        Self::with_buffer(false)
+    }
+
+    fn with_buffer(quick: bool) -> Result<Self, String> {
+        let ctx = context(quick)?;
         let chain = Chain::build(&ctx)?;
         let mixer = Mixer::new(ctx.sample_rate() as u32);
         let stream = MixerStream::start(&ctx, &chain.stream_in, mixer);
@@ -191,6 +211,7 @@ impl MorsePlayer {
             claimed_session: false,
             on_visibility,
             asleep,
+            quick,
         })
     }
 
@@ -261,6 +282,19 @@ impl MorseBackend for MorsePlayer {
         let state = self.ctx.state();
         if state != AudioContextState::Closed && (asleep || state != AudioContextState::Running) {
             let _ = self.ctx.resume();
+        }
+    }
+
+    /// A context's buffer is settled as it is made, so this is a new player
+    /// in place of this one. A browser that will not make another keeps the
+    /// one it has.
+    fn answer_quickly(&mut self, quick: bool) {
+        if quick == self.quick || !self.stream.is_idle() || !self.sidetone.is_quiet() {
+            return;
+        }
+        self.quick = quick;
+        if let Ok(player) = Self::with_buffer(quick) {
+            *self = player;
         }
     }
 
@@ -357,6 +391,7 @@ impl MorseBackend for MorsePlayer {
     fn sleep(&mut self) {
         if self.stream.is_idle() && self.ctx.state() == AudioContextState::Running {
             self.asleep.set(true);
+            self.sidetone.sleep();
             let _ = self.ctx.suspend();
         }
     }

@@ -1797,6 +1797,7 @@ dependencies = [
  "midir",
  "ndk-context",
  "objc2-avf-audio",
+ "oboe",
  "serde",
  "serde_json",
  "sha2 0.11.1",

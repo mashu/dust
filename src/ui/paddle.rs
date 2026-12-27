@@ -17,7 +17,7 @@ use cw_core::{
 };
 use dioxus::prelude::*;
 
-use crate::page_hidden::{PADDLES_HIDDEN, use_page_hidden};
+use crate::page_hidden::{PADDLES_HIDDEN, PADDLES_SHOWN, use_page_hidden, use_page_shown};
 use crate::state::{AppCtx, AppState, Screen, Toasts, in_root};
 use crate::time::mono_ms;
 #[cfg(not(all(feature = "desktop", not(test))))]
@@ -450,6 +450,10 @@ pub struct PaddleKeys {
     /// Where the app's messages go, to say why a key right of P keyed a
     /// paddle into a box: none for a screen drawn on its own.
     toasts: Option<Toasts>,
+    /// A MIDI paddle is plugged in and listened to.
+    midi_there: Signal<bool>,
+    /// The page is in sight, as far as the paddles have heard.
+    in_sight: Signal<bool>,
     /// Whether that has been said on this install ([`crate::persist::Store::told_of_paddle_keys`]).
     told_by_place: CopyValue<bool>,
 }
@@ -481,6 +485,8 @@ pub fn use_paddle_keys(
                 root: ROOT_KEYS,
                 typed_field: CopyValue::new(None),
                 toasts,
+                midi_there: Signal::new(false),
+                in_sight: Signal::new(true),
                 told_by_place: CopyValue::new(told_by_place),
             }
         })
@@ -497,24 +503,37 @@ pub fn use_paddle_keys(
     // the sending practice is all keying, so arriving there opens the
     // sidetone ahead of the first squeeze — the first element is then one
     // audio buffer late, not a stream start — and finds out whether it can
-    // sound at all, and the output is kept awake there. Anywhere else it
-    // sleeps once quiet, and the first squeeze wakes it.
+    // sound at all.
     use_effect(move || {
-        let for_the_paddles = matches!(screen(), Screen::Settings | Screen::Sending);
+        screen();
         keys.stop();
         let mut heard = keys.heard;
         if !heard.peek().is_empty() {
             heard.set(String::new());
         }
-        keys.app.read().keep_output_ready(for_the_paddles);
-        if for_the_paddles {
+    });
+    // The output is kept awake there, and on every screen for a MIDI paddle
+    // that is plugged in: a paddle there to be keyed, where a squeeze that
+    // had to wake the output would sound late, and the rest of its burst
+    // with it. Out of sight, no paddle keys anything. Otherwise it sleeps
+    // once quiet, and the first squeeze wakes it.
+    use_effect(move || {
+        let for_the_paddles = matches!(screen(), Screen::Settings | Screen::Sending);
+        let ready = (keys.in_sight)() && (for_the_paddles || (keys.midi_there)());
+        keys.app.read().keep_output_ready(ready);
+        if ready {
             keys.open_sidetone();
         }
     });
 
     // The key releases go with the page: open the paddles, so none stays
     // keyed, its sidetone sounding, until it is touched again.
-    use_page_hidden(PADDLES_HIDDEN, move || keys.release_all());
+    let mut in_sight = keys.in_sight;
+    use_page_hidden(PADDLES_HIDDEN, move || {
+        keys.release_all();
+        in_sight.set(false);
+    });
+    use_page_shown(PADDLES_SHOWN, move || in_sight.set(true));
     listen_native_paddles(keys);
     listen_document_paddles(keys);
     listen_page_paddles(keys);

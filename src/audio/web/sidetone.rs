@@ -2,18 +2,31 @@
 //! edge, each edge played a constant lead after the instant it was keyed
 //! ([`SidetoneGate`]).
 
-use web_sys::{AudioContext, AudioParam, GainNode, OscillatorNode, OscillatorType};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gloo_timers::callback::Interval;
+use web_sys::{
+    AudioContext, AudioContextState, AudioParam, GainNode, OscillatorNode, OscillatorType,
+};
 
 use super::param::ramp_to;
 use super::reported_latency;
 use crate::audio::ToneRequest;
-use crate::audio::shape::{GATE_RAMP_SEC, GateStep, SidetoneClocks, SidetoneGate, ToneShape};
+use crate::audio::shape::{
+    ClockWatch, GATE_RAMP_SEC, GateStep, SidetoneClocks, SidetoneGate, ToneShape,
+};
 use crate::audio::tone::SIDETONE_LEAD_MARGIN_SEC;
 
 /// A browser renders this many frames at a time, at the least: nothing
 /// scheduled sooner than one of them ahead of its clock is sure to play as
 /// it was scheduled.
 const RENDER_QUANTUM: f64 = 128.0;
+
+/// How often the context's clock is read against the keyer's
+/// ([`ClockWatch`]): in step with no buffer a device is likely to have, so
+/// the readings fall all over its jumps.
+const CLOCK_READ_MS: u32 = 37;
 
 /// The sidetone's oscillator, its gate and its level, made the first time a
 /// key asks for them and kept running, so a squeeze is a gain change, not
@@ -25,6 +38,34 @@ pub struct Sidetone {
     /// The level last asked for, and the edge's shape.
     level: f32,
     shape: Option<ToneShape>,
+    /// The context's clock, watched while the context is awake.
+    watch: Option<Watch>,
+}
+
+/// The context's clock, read against the keyer's for as long as this lives.
+struct Watch {
+    clock: Rc<RefCell<ClockWatch>>,
+    _reader: Interval,
+}
+
+impl Watch {
+    fn start(ctx: &AudioContext) -> Self {
+        let clock = Rc::new(RefCell::new(ClockWatch::default()));
+        let reader = Interval::new(CLOCK_READ_MS, {
+            let (clock, ctx) = (Rc::clone(&clock), ctx.clone());
+            move || {
+                if ctx.state() == AudioContextState::Running {
+                    clock
+                        .borrow_mut()
+                        .read(performance_now_sec(), ctx.current_time());
+                }
+            }
+        });
+        Self {
+            clock,
+            _reader: reader,
+        }
+    }
 }
 
 struct Nodes {
@@ -65,7 +106,8 @@ impl Sidetone {
         };
         self.shape = Some(shape);
         let now = performance_now_sec();
-        let clocks = clocks(ctx, now, current);
+        let watch = self.watch.get_or_insert_with(|| Watch::start(ctx));
+        let clocks = clocks(ctx, Some(watch), now, current);
         if let Some((at, steps)) = self.gate.edge(tone.on, now - tone.ago_sec, clocks, shape) {
             if tone.on {
                 let _ = nodes.osc.frequency().set_value_at_time(tone.hz, at);
@@ -81,10 +123,22 @@ impl Sidetone {
             return;
         };
         let now = performance_now_sec();
-        let clocks = clocks(ctx, now, ctx.current_time());
+        let clocks = clocks(ctx, self.watch.as_ref(), now, ctx.current_time());
         if let Some((at, steps)) = self.gate.edge(false, now, clocks, shape) {
             play(&nodes.gate.gain(), at, &steps);
         }
+    }
+
+    /// Whether nothing has been keyed for a while, so that what is keyed
+    /// next begins afresh.
+    pub fn is_quiet(&self) -> bool {
+        self.gate.is_quiet(performance_now_sec())
+    }
+
+    /// The context is being put to sleep: its clock stops, and is watched
+    /// anew from the next tone.
+    pub fn sleep(&mut self) {
+        self.watch = None;
     }
 }
 
@@ -104,18 +158,27 @@ fn performance_now_sec() -> f64 {
 }
 
 /// Where the keyer's clock, at `now`, and the context's, at `current`,
-/// stand. The context runs ahead of what it has played by its base latency,
-/// one device buffer, in a jump at a time; an edge is meant to sound a
-/// buffer and the margin after its instant, so it is in hand before the
-/// buffer it falls in is rendered.
-fn clocks(ctx: &AudioContext, now: f64, current: f64) -> SidetoneClocks {
+/// stand. How far ahead the context's runs is what the watch on it has
+/// found; until it has, one device buffer past this reading. An edge is
+/// meant to sound a quantum and the margin after that, so it is in hand
+/// before the buffer it falls in is rendered.
+fn clocks(ctx: &AudioContext, watch: Option<&Watch>, now: f64, current: f64) -> SidetoneClocks {
     let quantum = RENDER_QUANTUM / f64::from(ctx.sample_rate()).max(1.0);
-    let buffer = reported_latency(ctx, "baseLatency").max(quantum);
+    let read = current - now;
+    let furthest = watch.and_then(|watch| {
+        let mut clock = watch.clock.borrow_mut();
+        clock.read(now, current);
+        clock.furthest_ahead()
+    });
+    let ahead = furthest.map_or_else(
+        || read + reported_latency(ctx, "baseLatency").max(quantum),
+        |furthest| furthest.max(read),
+    );
     SidetoneClocks {
         now,
-        current,
+        ahead,
         soonest: current + quantum,
-        lead: buffer + quantum + SIDETONE_LEAD_MARGIN_SEC,
+        lead: quantum + SIDETONE_LEAD_MARGIN_SEC,
     }
 }
 
