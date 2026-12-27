@@ -789,8 +789,8 @@ mod tests {
 
     /// A session of `groups` groups at `settings`, the newest character of
     /// each axis practised copied `newest` of the time and the others of it
-    /// `others`. Eight of every ten characters are the newest, so ten groups
-    /// of an axis are a fair try of it.
+    /// `others`. Sixteen of a group's twenty characters are the newest, so
+    /// ten groups of an axis are a fair try of it.
     fn went_on(
         settings: &TrainingSettings,
         groups: usize,
@@ -808,12 +808,12 @@ mod tests {
             let known = unlocked(settings, axes[place]);
             let (newest, others) = copied(axes[place]);
             let (last, rest) = known.split_last().expect("characters");
-            let sent: String = (0..10)
+            let sent: String = (0..20)
                 .map(|at| {
-                    if at < 8 {
+                    if at < 16 {
                         *last
                     } else {
-                        rest[(index * 2 + at) % rest.len()]
+                        rest[(index * 4 + at) % rest.len()]
                     }
                 })
                 .collect();
@@ -1747,7 +1747,8 @@ mod tests {
         let mut settings = TrainingSettings::default();
         settings.curriculum.char_set_mode = CharSetMode::Koch;
         settings.curriculum.level = 1;
-        settings.curriculum.num_groups = 10;
+        // The newest once a group, so a session is enough tries to tell.
+        settings.curriculum.num_groups = ENOUGH_TRIES;
         settings.auto_level.auto_adjust_level = true;
         settings.auto_level.auto_adjust_threshold = 50.0;
         settings.auto_level.auto_adjust_above_threshold_count = above_target;
@@ -1766,7 +1767,7 @@ mod tests {
             7,
             "2026-09-01".into(),
         );
-        assert_eq!(done.result.groups.len(), 10);
+        assert_eq!(done.result.groups.len(), ENOUGH_TRIES as usize);
         assert_eq!(
             (done.result.timestamp, done.result.date.as_str()),
             (7, "2026-09-01")
@@ -2014,7 +2015,7 @@ mod tests {
             result
         };
         let mut history = Vec::new();
-        for session in 1..5 {
+        for session in 1..10 {
             let result = one(session);
             assert_eq!(
                 evaluate_auto_level(&result, &history, &settings, &mut counters),
@@ -2028,17 +2029,17 @@ mod tests {
         assert_eq!(progress.newest.len(), 1);
         assert_eq!(
             (progress.newest[0].character, progress.newest[0].heard),
-            ('S', 64)
+            ('S', 144)
         );
-        let fifth = one(5);
-        let change = evaluate_auto_level(&fifth, &history, &settings, &mut counters);
-        let change = change.expect("eighty tries, and none right");
+        let tenth = one(10);
+        let change = evaluate_auto_level(&tenth, &history, &settings, &mut counters);
+        let change = change.expect("a fair try, and none right");
         assert_eq!((change.to, change.character), (4, Some('S')));
-        assert!(matches!(change.evidence, Evidence::Newest(newest) if newest.heard == 80));
+        assert!(matches!(change.evidence, Evidence::Newest(newest) if newest.heard == 160));
 
         // Kept late, a session finds itself in the history, and any after
         // it: neither is counted with it.
-        history.push(fifth);
+        history.push(tenth);
         let first = one(1);
         assert_eq!(
             evaluate_auto_level(&first, &history, &settings, &mut counters),

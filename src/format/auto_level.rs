@@ -231,10 +231,10 @@ mod tests {
             change_message(&change(&koch, ("EKMUR", "EKMUR"), 1.0)),
             "Level increased to 5: S joins (E copied 100%, the others 100%, 1 session)"
         );
-        // Four of the newest to a group: eighty tries, and none right.
+        // Eight of the newest to a group: 160 tries, and none right.
         assert_eq!(
-            change_message(&change(&koch, ("EEEEKMUR", "####KMUR"), 0.5)),
-            "Level decreased to 3: E set aside for now (copied 0% after 80 tries, the others 100%)"
+            change_message(&change(&koch, ("EEEEEEEEKMUR", "########KMUR"), 0.5)),
+            "Level decreased to 3: E set aside for now (copied 0% after 160 tries, the others 100%)"
         );
         assert_eq!(
             change_message(&change(&koch, ("EKMUR", "EKM##"), 0.6)),
@@ -303,7 +303,7 @@ mod tests {
             (newest(0, 0, 0), "E is new: not sent yet."),
             (
                 newest(4, 1, 18),
-                "E is new: 4 of the 10 tries it takes to tell.",
+                "E is new: 4 of the 12 tries it takes to tell.",
             ),
             (newest(20, 17, 18), "E keeps up: 85%, the others 90%."),
             (
@@ -311,8 +311,8 @@ mod tests {
                 "E is coming along: 60%, the others 90%. Within 10 points of them, it keeps up.",
             ),
             (
-                newest(84, 8, 18),
-                "E is far behind after 84 tries: 40%, the others 90%.",
+                newest(164, 8, 18),
+                "E is far behind after 164 tries: 40%, the others 90%.",
             ),
         ] {
             assert_eq!(standing(&newest), said);
