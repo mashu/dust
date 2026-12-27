@@ -22,6 +22,8 @@ use dioxus::prelude::*;
 pub const RUN_HIDDEN: &str = "__dustRunHidden";
 pub const SESSION_HIDDEN: &str = "__dustSessionHidden";
 pub const PADDLES_HIDDEN: &str = "__dustPaddlesHidden";
+/// Where the paddles hear the page come back, to have the output ready.
+pub const PADDLES_SHOWN: &str = "__dustPaddlesShown";
 pub const SETTINGS_HIDDEN: &str = "__dustSettingsHidden";
 pub const LISTEN_HIDDEN: &str = "__dustListenHidden";
 pub const LESSON_HIDDEN: &str = "__dustLessonHidden";

@@ -6,7 +6,7 @@ exclude = ["vendor"]
 resolver = "3"
 
 [workspace.package]
-version = "0.19.0"
+version = "0.19.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.99"
@@ -48,6 +48,7 @@ web-sys = { version = "0.3", optional = true, features = [
     "Document",
     "Element",
     "AudioContext",
+    "AudioContextOptions",
     "AudioContextState",
     "AudioDestinationNode",
     "OscillatorNode",
@@ -160,6 +161,9 @@ windows-sys = { version = "0.61", features = [
 # app's own files go (src/persist/android.rs). The same crate tao fills in.
 [target.'cfg(target_os = "android")'.dependencies]
 ndk-context = "0.1.1"
+# The quick stream a paddle is played by, which cpal does not ask Android for
+# (src/audio/native/quick.rs). The version, and the feature, cpal uses.
+oboe = { version = "0.6", features = ["java-interface"], optional = true }
 
 [dev-dependencies]
 # What the core keeps for tests alone, the app's among them.
@@ -230,7 +234,7 @@ mobile-silent = ["dioxus/mobile", "native-runtime", "silent-audio"]
 # Storage and timers shared by every non-wasm build.
 native-runtime = ["dep:dirs", "dep:flate2", "dep:tokio", "dep:ureq"]
 # cpal output: ALSA/CoreAudio/WASAPI on desktop, AAudio through oboe on Android.
-native-audio = ["dep:cpal"]
+native-audio = ["dep:cpal", "dep:oboe"]
 # A paddle on a MIDI adapter, heard through the system: midir, or on Android
 # its Java.
 native-midi = ["dep:midir"]

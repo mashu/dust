@@ -1,10 +1,14 @@
-//! cpal output: ALSA/CoreAudio/WASAPI on desktop, AAudio through oboe on Android.
+//! cpal output: ALSA/CoreAudio/WASAPI on desktop, AAudio through oboe on
+//! Android, where a paddle is played by oboe itself ([`quick`]).
 //!
 //! Everything here that can run without a sound card lives in
 //! [`super::mixer`] and [`state`]; what is left is the device glue.
 
+#[cfg(target_os = "android")]
+mod quick;
 mod state;
 
+use std::any::Any;
 #[cfg(not(target_os = "android"))]
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -77,11 +81,10 @@ const DROP_WAITS_ON_WORKER: bool = cfg!(any(
 
 /// Whether the stream opens again on the device and config it last opened
 /// on, rather than probing for them afresh. On Android the device is the
-/// system's default route, which oboe follows by itself, and finding its
-/// config asks Java about every rate, channel count and format it might
-/// take, a call each, on the thread that answers taps: most of what waking
-/// the output cost a tap. On a computer the stream closed while asleep may
-/// wake to another default, which only a probe finds.
+/// system's default route, which oboe follows by itself, and its rate is
+/// asked of Java, on the thread that answers taps. On a computer the stream
+/// closed while asleep may wake to another default, which only a probe
+/// finds.
 const KEEP_PROBED: bool = cfg!(target_os = "android");
 
 /// Where the default output and the config it plays best at are found:
@@ -184,6 +187,10 @@ pub struct MorsePlayer {
     /// The device and config the stream last opened on, while they are
     /// kept: let go of once a stream on them broke, or would not open.
     probed: Option<(cpal::Device, cpal::SupportedStreamConfig)>,
+    /// Whether the stream is to be the quick one
+    /// ([`MorseBackend::answer_quickly`]).
+    #[cfg(target_os = "android")]
+    quick: bool,
 }
 
 /// An output stream, and the word that it broke: its host's, that its
@@ -196,8 +203,9 @@ pub struct MorsePlayer {
 /// notes when it ran, and a stream found not to have been called for a
 /// while is taken for broken.
 struct OpenStream {
-    /// Taken as the stream is let go of.
-    stream: Option<cpal::Stream>,
+    /// The host's stream, which closes as it is dropped: taken as this is
+    /// let go of.
+    stream: Option<Box<dyn Any>>,
     /// The device's name, where it has one to read.
     device: Option<String>,
     failed: Arc<AtomicBool>,
@@ -209,6 +217,19 @@ struct OpenStream {
     /// silence from then on, and leaves the mixer to the stream after it,
     /// and its worker waits [`RETIRED_BACKOFF`] after every error.
     retired: Arc<AtomicBool>,
+}
+
+impl OpenStream {
+    fn new(stream: Box<dyn Any>, device: &cpal::Device, words: StreamWords) -> Self {
+        Self {
+            stream: Some(stream),
+            device: device.name().ok(),
+            failed: words.failed,
+            heartbeat: words.heartbeat,
+            erring: words.erring,
+            retired: words.retired,
+        }
+    }
 }
 
 impl Drop for OpenStream {
@@ -341,6 +362,8 @@ impl MorsePlayer {
             probe,
             keeps_probed,
             probed: None,
+            #[cfg(target_os = "android")]
+            quick: false,
         };
         let opened = player
             .refuse_while_looping()
@@ -565,11 +588,35 @@ impl MorsePlayer {
             self.mixer().forget_latency();
             self.latency_device = name;
         }
-        let open = open_stream(device, supported, &self.mixer, &self.sidetone)
-            .inspect_err(|why| self.note_refusal(why))?;
+        let open = match self.open_quick(device, rate) {
+            Some(open) => open,
+            None => open_stream(device, supported, &self.mixer, &self.sidetone)
+                .inspect_err(|why| self.note_refusal(why))?,
+        };
         self.stream = Some(open);
         self.refused = None;
         Ok(())
+    }
+
+    /// The quick stream, at `rate`, where it is wanted and the phone has
+    /// one: the ordinary stream does for a phone that has not.
+    #[cfg(target_os = "android")]
+    fn open_quick(&self, device: &cpal::Device, rate: u32) -> Option<OpenStream> {
+        if !self.quick {
+            return None;
+        }
+        let words = StreamWords::new();
+        let output = words.output(&self.mixer, &self.sidetone, rate);
+        quick::open(rate, output, words.clone())
+            .inspect_err(|err| eprintln!("audio output: {err}"))
+            .ok()
+            .map(|stream| OpenStream::new(Box::new(stream), device, words))
+    }
+
+    /// The one stream every other system has is as quick as it gets.
+    #[cfg(not(target_os = "android"))]
+    fn open_quick(&self, _device: &cpal::Device, _rate: u32) -> Option<OpenStream> {
+        None
     }
 
     /// The device refused to open, or could not be found, saying `why`:
@@ -581,6 +628,18 @@ impl MorsePlayer {
 }
 
 impl MorseBackend for MorsePlayer {
+    /// The stream is let go of, for the next thing to sound to open the
+    /// other; what the mixer holds carries on in it. Not under a send, which
+    /// waits on the stream it started on.
+    #[cfg(target_os = "android")]
+    fn answer_quickly(&mut self, quick: bool) {
+        if quick == self.quick || self.mixer().is_sending() {
+            return;
+        }
+        self.quick = quick;
+        self.stream = None;
+    }
+
     /// Opens the stream first, so a device that changed rate is known about
     /// before the band is built at the old one.
     fn apply_band(&mut self, settings: &TrainingSettings) {
@@ -783,6 +842,32 @@ struct StreamWords {
 }
 
 impl StreamWords {
+    /// Those of a stream about to open.
+    fn new() -> Self {
+        Self {
+            failed: Arc::new(AtomicBool::new(false)),
+            heartbeat: Arc::new(Heartbeat::new(clock_sec())),
+            erring: Arc::new(AtomicBool::new(false)),
+            retired: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// What that stream plays, `mixer` and the sidetone at `rate`, which
+    /// says here if it breaks.
+    fn output(
+        &self,
+        mixer: &Arc<Mutex<Mixer>>,
+        sidetone: &Arc<SidetoneControl>,
+        rate: u32,
+    ) -> Output {
+        Output::new(
+            Arc::clone(mixer),
+            Arc::clone(sidetone),
+            Arc::clone(&self.failed),
+            rate,
+        )
+    }
+
     /// The stream asks for a buffer at `now`: whether to play it, rather
     /// than silence, retired. A worker that asks is in no loop of errors.
     fn called(&self, now: f64) -> bool {
@@ -905,6 +990,26 @@ fn stream_configs(supported: &cpal::SupportedStreamConfig) -> Vec<cpal::StreamCo
     configs
 }
 
+/// The system's default route, at the rate the phone itself plays at
+/// ([`quick::own_rate`]): nearly every phone's 48 kHz, for one that does not
+/// say. Left to cpal it was 44.1 kHz on every phone, for the system to
+/// convert.
+#[cfg(target_os = "android")]
+fn default_output() -> Result<(cpal::Device, cpal::SupportedStreamConfig), String> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or_else(|| "No audio output device found".to_string())?;
+    let rate = quick::own_rate().unwrap_or(48_000);
+    let config = cpal::SupportedStreamConfig::new(
+        2,
+        cpal::SampleRate(rate),
+        cpal::SupportedBufferSize::Unknown,
+        SampleFormat::F32,
+    );
+    Ok((device, config))
+}
+
+#[cfg(not(target_os = "android"))]
 fn default_output() -> Result<(cpal::Device, cpal::SupportedStreamConfig), String> {
     let device = cpal::default_host()
         .default_output_device()
@@ -925,22 +1030,9 @@ fn open_stream(
 ) -> Result<OpenStream, String> {
     let mut last_err = None;
     for config in stream_configs(supported) {
-        let failed = Arc::new(AtomicBool::new(false));
-        let output = Output::new(
-            Arc::clone(mixer),
-            Arc::clone(sidetone),
-            Arc::clone(&failed),
-            config.sample_rate.0,
-        );
-        let heartbeat = Arc::new(Heartbeat::new(clock_sec()));
-        let erring = Arc::new(AtomicBool::new(false));
-        let retired = Arc::new(AtomicBool::new(false));
-        let words = StreamWords {
-            failed: Arc::clone(&failed),
-            heartbeat: Arc::clone(&heartbeat),
-            erring: Arc::clone(&erring),
-            retired: Arc::clone(&retired),
-        };
+        let told = StreamWords::new();
+        let output = told.output(mixer, sidetone, config.sample_rate.0);
+        let words = told.clone();
         let built = match supported.sample_format() {
             SampleFormat::F32 => build_stream::<f32>(device, &config, output, words),
             SampleFormat::F64 => build_stream::<f64>(device, &config, output, words),
@@ -957,14 +1049,7 @@ fn open_stream(
             Ok(stream)
         }) {
             Ok(stream) => {
-                return Ok(OpenStream {
-                    stream: Some(stream),
-                    device: device.name().ok(),
-                    failed,
-                    heartbeat,
-                    erring,
-                    retired,
-                });
+                return Ok(OpenStream::new(Box::new(stream), device, told));
             }
             Err(err) => last_err = Some(err),
         }
@@ -1315,7 +1400,7 @@ mod device_tests {
             stream.play().expect("it plays");
             let retired = Arc::new(AtomicBool::new(false));
             player.stream = Some(OpenStream {
-                stream: Some(stream),
+                stream: Some(Box::new(stream)),
                 device: None,
                 failed: Arc::new(AtomicBool::new(false)),
                 heartbeat: Arc::new(Heartbeat::new(opened_sec)),
@@ -1381,7 +1466,7 @@ mod device_tests {
         // The worker unwinds, and the end of the pipe it read goes with it.
         std::thread::sleep(Duration::from_millis(100));
         player.stream = Some(OpenStream {
-            stream: Some(stream),
+            stream: Some(Box::new(stream)),
             device: None,
             failed: Arc::new(AtomicBool::new(false)),
             heartbeat: Arc::new(Heartbeat::new(clock_sec())),

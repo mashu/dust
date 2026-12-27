@@ -189,6 +189,10 @@ impl MidiPaddle {
     }
 
     fn set_state(mut self, state: MidiState) {
+        let there = matches!(&state, MidiState::Listening(devices) if !devices.heard.is_empty());
+        if *self.keys.midi_there.peek() != there {
+            self.keys.midi_there.set(there);
+        }
         if *self.state.peek() != state {
             self.state.set(state);
         }
@@ -445,6 +449,38 @@ mod tests {
         fake::plug_in(&["Paddle"]);
         ui.settle();
         ui
+    }
+
+    /// A paddle that is plugged in has the output awake on every screen, so
+    /// that a squeeze never waits for the sound device to start; pulled
+    /// out, or with the page out of sight, the output sleeps as it does for
+    /// everyone else.
+    #[test]
+    fn a_paddle_plugged_in_keeps_the_output_awake() {
+        run(|| async {
+            fake::ask_first(false);
+            fake::take_listened();
+            let mut settings = TrainingSettings::default();
+            settings.playback.midi_paddle = true;
+            let (mut ui, recorder) = Ui::app_with_settings(settings);
+            ui.advance(100).await;
+            fake::plug_in(&["Paddle"]);
+            ui.click("nav-stats");
+            ui.advance(5_000).await;
+            assert_eq!(recorder.sleeps.get(), 0, "ready for a squeeze");
+            assert!(recorder.quick.get(), "and quick to answer it");
+
+            ui.with_app(|_| crate::page_hidden::hide_page());
+            ui.advance(3_000).await;
+            assert!(recorder.asleep.get(), "asleep out of sight");
+            ui.with_app(|_| crate::page_hidden::show_page());
+            ui.advance(3_000).await;
+            assert!(!recorder.asleep.get(), "ready again back in sight");
+
+            fake::plug_in(&[]);
+            ui.advance(3_000).await;
+            assert!(recorder.asleep.get(), "asleep with none plugged in");
+        });
     }
 
     /// The chip says how a MIDI paddle stands, and is green for one that

@@ -57,6 +57,12 @@ impl fmt::Display for AudioError {
 
 /// A send that played to its end: how long it was, and the speeds it went
 /// at.
+/// Whether only a MIDI paddle is answered quickly, and not the paddles on
+/// the keys and the screen. A phone's app opens another stream, and nobody
+/// can tell. A browser has to make a whole new context, which some, on
+/// phones, keep silent until the page is next tapped; those have no MIDI.
+const QUICK_FOR_MIDI_ONLY: bool = cfg!(not(target_os = "android"));
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sent {
     pub duration_sec: f64,
@@ -231,19 +237,32 @@ impl Player {
         // A key that cannot sound has nowhere to report it mid-squeeze;
         // `ensure_live_sidetone` is where the reason is surfaced.
         let tone = ToneRequest::keyed(edge.on, settings, mono_secs_since(edge.at));
-        let _ = self.gate_live_tone(tone);
+        let _ = self.gate_live_tone(tone, settings);
     }
 
     /// Open the silent sidetone stream, so the first paddle squeeze is one
     /// audio buffer of lag rather than a stream start. Says why when it
     /// cannot: no player to be had, or an output there that will not open.
     pub fn ensure_live_sidetone(&self, settings: &TrainingSettings) -> Result<(), AudioError> {
-        self.gate_live_tone(ToneRequest::keyed(false, settings, 0.0))
+        self.gate_live_tone(ToneRequest::keyed(false, settings, 0.0), settings)
     }
 
-    fn gate_live_tone(&self, tone: ToneRequest) -> Result<(), AudioError> {
+    /// Whether the paddle is to be answered as soon as it can be: while a
+    /// screen has the output ready for one, and, where that costs a player
+    /// more than a stream ([`QUICK_FOR_MIDI_ONLY`]), only with the MIDI
+    /// paddle on.
+    fn wants_quick(&self, settings: &TrainingSettings) -> bool {
+        self.0.kept_ready.get() && (settings.playback.midi_paddle || !QUICK_FOR_MIDI_ONLY)
+    }
+
+    fn gate_live_tone(
+        &self,
+        tone: ToneRequest,
+        settings: &TrainingSettings,
+    ) -> Result<(), AudioError> {
         let gated = {
             let mut backend = self.opened()?;
+            backend.answer_quickly(self.wants_quick(settings));
             backend.resume_from_gesture();
             backend.set_live_tone(tone)
         };
@@ -280,6 +299,7 @@ impl Player {
     /// sidetone silent.
     fn open(&self, settings: &TrainingSettings) -> Result<(), AudioError> {
         let mut backend = self.opened()?;
+        backend.answer_quickly(self.wants_quick(settings));
         backend.resume_from_gesture();
         backend.apply_band(settings);
         // An output that will not open is the next send's to report, as it
@@ -665,6 +685,29 @@ mod tests {
         recorder.sidetone_refused.take();
         assert_eq!(player.ensure_live_sidetone(&test_settings()), Ok(()));
         assert_eq!(recorder.players_built.get(), 1, "one player all along");
+    }
+
+    /// The output is asked to answer quickly for a MIDI paddle there to be
+    /// keyed, however the player comes to be opened, and to be steady for
+    /// everyone else.
+    #[test]
+    fn a_midi_paddle_is_answered_quickly() {
+        run(|| async {
+            let (player, recorder) = player();
+            let mut settings = test_settings();
+            settings.playback.midi_paddle = true;
+            assert_eq!(player.ensure_live_sidetone(&settings), Ok(()));
+            assert!(!recorder.quick.get(), "with none there to key");
+            player.keep_ready(true);
+            assert_eq!(player.ensure_live_sidetone(&settings), Ok(()));
+            assert!(recorder.quick.get(), "the sidetone opened for it");
+            settings.playback.midi_paddle = false;
+            let _lease = player.claim(&settings).expect("a player");
+            assert!(!recorder.quick.get(), "switched off again");
+            settings.playback.midi_paddle = true;
+            let _lease = player.claim(&settings).expect("a player");
+            assert!(recorder.quick.get(), "a session with it on");
+        });
     }
 
     #[test]
