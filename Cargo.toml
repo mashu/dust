@@ -128,7 +128,8 @@ webkit2gtk = { version = "=2.0.1", features = ["v2_40"], optional = true }
 
 # A paddle on a MIDI adapter, off a browser (src/midi/native.rs): ALSA,
 # CoreMIDI or WinMM, whichever the system has. Not on Android, where it links
-# a library that Android 10 brought, and the app runs on 7.
+# a library that Android 10 brought, and the app runs on 7: that build asks
+# Android's Java (src/midi/android.rs).
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", target_os = "ios"))'.dependencies]
 midir = { version = "0.11", optional = true }
 
@@ -230,8 +231,8 @@ mobile-silent = ["dioxus/mobile", "native-runtime", "silent-audio"]
 native-runtime = ["dep:dirs", "dep:flate2", "dep:tokio", "dep:ureq"]
 # cpal output: ALSA/CoreAudio/WASAPI on desktop, AAudio through oboe on Android.
 native-audio = ["dep:cpal"]
-# A paddle on a MIDI adapter, heard through the system: on everything but
-# Android, where this brings nothing in.
+# A paddle on a MIDI adapter, heard through the system: midir, or on Android
+# its Java.
 native-midi = ["dep:midir"]
 # Plays nothing, but keeps a session's timing so the rest of the app is usable.
 silent-audio = []

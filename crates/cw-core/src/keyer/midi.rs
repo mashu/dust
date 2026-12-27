@@ -43,6 +43,58 @@ impl MidiNote {
     }
 }
 
+/// The first byte that begins a message, rather than going on with one.
+const STATUS: u8 = 0x80;
+/// The first status that is the system's, and no channel's.
+const SYSTEM: u8 = 0xf0;
+/// The first status of the messages of one byte that may come anywhere, in
+/// the midst of another message too: the clock, and the sign of life.
+const REAL_TIME: u8 = 0xf8;
+
+/// A device's bytes, as a system hands them over that does not cut them
+/// into messages: several at a time, or a part of one. What a paddle sends
+/// is a channel's, and only those come out of it, each whole; one that goes
+/// on under the status of the one before, which it may leave out, comes
+/// with that status.
+#[derive(Clone, Debug, Default)]
+pub struct MidiStream {
+    /// The status messages now come under; none before the first, and after
+    /// one of the system's.
+    status: Option<u8>,
+    /// The message's first data byte, once it has come.
+    first: Option<u8>,
+}
+
+impl MidiStream {
+    /// The messages that `bytes`, the next to come, bring to their end.
+    pub fn take(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+        bytes.iter().filter_map(|byte| self.next(*byte)).collect()
+    }
+
+    fn next(&mut self, byte: u8) -> Option<Vec<u8>> {
+        if byte >= REAL_TIME {
+            return None;
+        }
+        if byte >= STATUS {
+            self.status = (byte < SYSTEM).then_some(byte);
+            self.first = None;
+            return None;
+        }
+        let status = self.status?;
+        // A program change and a channel's pressure have one data byte.
+        if matches!(status & 0xf0, 0xc0 | 0xd0) {
+            return Some(vec![status, byte]);
+        }
+        match self.first.take() {
+            Some(first) => Some(vec![status, first, byte]),
+            None => {
+                self.first = Some(byte);
+                None
+            }
+        }
+    }
+}
+
 /// The notes a paddle sends, one for each contact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MidiNotes {
@@ -143,6 +195,43 @@ mod tests {
         ] {
             assert_eq!(MidiNote::read(message), None, "{message:?}");
         }
+    }
+
+    /// Every way a system may hand the bytes over gives the same messages.
+    #[test]
+    fn a_stream_of_bytes_comes_out_as_messages() {
+        let bytes = [0x90, 1, 127, 0x80, 1, 0, 0x91, 2, 100];
+        let whole = [vec![0x90, 1, 127], vec![0x80, 1, 0], vec![0x91, 2, 100]];
+        assert_eq!(MidiStream::default().take(&bytes), whole, "all at once");
+        for at in 1..bytes.len() {
+            let mut stream = MidiStream::default();
+            let mut came = stream.take(&bytes[..at]);
+            came.extend(stream.take(&bytes[at..]));
+            assert_eq!(came, whole, "cut at {at}");
+        }
+    }
+
+    /// A message may leave out the status it shares with the one before it.
+    #[test]
+    fn a_message_under_the_status_before_it_comes_with_it() {
+        let mut stream = MidiStream::default();
+        assert_eq!(stream.take(&[0x90, 1, 127]), [[0x90, 1, 127]]);
+        assert_eq!(stream.take(&[1, 0, 2, 127]), [[0x90, 1, 0], [0x90, 2, 127]]);
+    }
+
+    /// The clock and the sign of life come in the midst of a message, which
+    /// goes on after them; what the system sends otherwise ends it.
+    #[test]
+    fn what_no_channel_sends_is_passed_over() {
+        let mut stream = MidiStream::default();
+        let came = stream.take(&[0x90, 0xfe, 1, 0xf8, 127]);
+        assert_eq!(came, [[0x90, 1, 127]]);
+        assert!(stream.take(&[0xf0, 0x7e, 1, 2, 3, 0xf7, 1, 127]).is_empty());
+        assert_eq!(stream.take(&[0x80, 1, 0]), [[0x80, 1, 0]]);
+        // A program change is two bytes, and a note cut short is none.
+        assert_eq!(stream.take(&[0xc0, 5, 0x90, 1]), [[0xc0, 5]]);
+        assert_eq!(stream.take(&[0x90, 2, 9]), [[0x90, 2, 9]]);
+        assert!(MidiStream::default().take(&[1, 127, 1, 0]).is_empty());
     }
 
     #[test]

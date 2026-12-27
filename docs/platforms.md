@@ -630,7 +630,7 @@ settings do.
 | Web app | the browser's Web MIDI | Chrome, Edge and Firefox, on a computer, and Chrome on Android; the browser asks before the page hears any. Safari has none, and so no browser on an iPhone or iPad |
 | Linux, macOS, Windows | [midir](https://github.com/Boddlnagg/midir): ALSA, CoreMIDI, WinMM | On Windows a device that another program has open is not to be had until it is closed there |
 | iOS app | midir, CoreMIDI | |
-| Android app | nothing yet | midir links a library of Android 10 where the app runs on 7. Its webview may well have Web MIDI, as Chrome does, which Dust does not ask it for. Use the web app in Chrome |
+| Android app | Android's Java, `android.media.midi` (`android/MainActivity.kt`) | On every version the app runs on, 7 and later: this interface came with Android 6. midir is not used, as it links a library of Android 10, without which the app would not open. A phone made without MIDI says so. Devices plugged in are heard, and other apps that offer MIDI are not |
 
 No two makers agree on the notes, so those known are taken as they are, and
 any other pair is taught by pressing each paddle in turn (`cw_core::MidiNotes`,
@@ -654,8 +654,8 @@ out is let go (`src/ui/paddle/midi.rs`).
 
 Tested without a device: the notes, the keying and the settings natively,
 with devices made up by hand (`src/midi/fake.rs`). What asks a real system
-or browser for its devices (`src/midi/native.rs`, `src/midi/web.rs`) no test
-runs.
+or browser for its devices (`src/midi/native.rs`, `src/midi/web.rs`,
+`src/midi/android.rs` and the Kotlin it asks) no test runs.
 
 ## The first frame
 

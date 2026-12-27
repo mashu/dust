@@ -92,8 +92,8 @@ pub use heatmap::{
     HEATMAP_MONTHS, HeatmapCell, HeatmapColorMode, HeatmapGrid, HeatmapMonth, build_heatmap,
 };
 pub use keyer::{
-    KeyedLetter, Keyer, KeyerMode, KeyerOutput, LetterSent, MidiNote, MidiNotes, Paddle, ToneEdge,
-    midi_contact, paddle_from_bracket,
+    KeyedLetter, Keyer, KeyerMode, KeyerOutput, LetterSent, MidiNote, MidiNotes, MidiStream,
+    Paddle, ToneEdge, midi_contact, paddle_from_bracket,
 };
 pub use lesson::{
     LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonKind, LessonTask, lesson_letters,

@@ -34,7 +34,7 @@ mod clock;
 mod midi;
 
 pub use clock::{KeyedLetter, Keyer, KeyerOutput, LetterSent, ToneEdge};
-pub use midi::{MidiNote, MidiNotes, midi_contact};
+pub use midi::{MidiNote, MidiNotes, MidiStream, midi_contact};
 
 use crate::morse::{decode_morse_pattern, dot_seconds, is_morse_code_prefix};
 

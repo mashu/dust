@@ -250,6 +250,10 @@ fn midi_says(
             return "Your browser asks you before it lets Dust hear MIDI.".to_string();
         }
         MidiState::Asking => return "Waiting for MIDI…".to_string(),
+        MidiState::Refused(MidiRefusal::NotHere) if cfg!(target_os = "android") => {
+            return "This phone has no MIDI. A USB paddle that types [ and ] works without it."
+                .to_string();
+        }
         MidiState::Refused(MidiRefusal::NotHere) => {
             return "This browser has no MIDI. Chrome, Edge and Firefox have it; Safari does not."
                 .to_string();
@@ -308,7 +312,7 @@ fn chip_says(
         MidiState::Off => return (None, "Paddles: [ and ]"),
         MidiState::Asking => "Looking for a MIDI paddle",
         MidiState::AskFirst => "MIDI paddle not allowed yet",
-        MidiState::Refused(MidiRefusal::NotHere) => "No MIDI in this browser",
+        MidiState::Refused(MidiRefusal::NotHere) => "No MIDI here",
         MidiState::Refused(MidiRefusal::Blocked) => "MIDI is blocked",
         MidiState::Refused(MidiRefusal::Failed) => "MIDI could not be opened",
         MidiState::Listening(devices) if !devices.heard.is_empty() => {
@@ -465,7 +469,7 @@ mod tests {
             (
                 MidiState::Refused(MidiRefusal::NotHere),
                 false,
-                "No MIDI in this browser",
+                "No MIDI here",
             ),
         ] {
             assert_eq!(chip_says(&state, stray, mode), (Some("status-dot"), says));
