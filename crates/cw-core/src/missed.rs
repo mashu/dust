@@ -38,6 +38,9 @@ pub struct Missed {
     pub beside: Vec<char>,
     /// The character and effective speed the session was sent at.
     pub speed: (f64, f64),
+    /// How long its groups were in the middle, from two to
+    /// [`LETTERS_MAX`]: how long the lesson's get.
+    pub length: usize,
 }
 
 impl Missed {
@@ -109,6 +112,7 @@ impl Missed {
             slow,
             beside,
             speed: (session.char_wpm, session.effective_wpm),
+            length: usual_length(session),
         })
     }
 
@@ -116,6 +120,19 @@ impl Missed {
     pub fn practised(&self) -> Vec<char> {
         self.missed.iter().chain(&self.slow).copied().collect()
     }
+}
+
+/// How long the groups of `session` were in the middle, as long as a lesson
+/// has room for.
+fn usual_length(session: &SessionResult) -> usize {
+    let mut lengths: Vec<usize> = session
+        .groups
+        .iter()
+        .map(|group| group.sent.chars().count())
+        .collect();
+    lengths.sort_unstable();
+    let middle = lengths.get(lengths.len() / 2).copied().unwrap_or(2);
+    middle.clamp(2, LETTERS_MAX)
 }
 
 #[cfg(test)]
@@ -152,6 +169,7 @@ mod tests {
         // What they were taken for, V for every U first: V was never sent.
         assert_eq!(missed.beside, ['V', 'H', 'I']);
         assert_eq!(missed.speed, (22.0, 16.0));
+        assert_eq!(missed.length, 3);
     }
 
     /// Missed with nothing typed for it, a character is told from what of

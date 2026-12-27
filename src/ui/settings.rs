@@ -511,7 +511,7 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                     }
                     Switch {
                         title: "Replay a group you missed",
-                        description: "A group with a mistake is shown over what you typed and sent once more before the next, not scored. Go on, or Enter, skips it.",
+                        description: "A group with a mistake is shown over what you typed and sent once more before the next, not scored. Next, or Enter, skips it.",
                         checked: s.replay_missed,
                         onchange: move |on| settings.write().playback.replay_missed = on,
                     }

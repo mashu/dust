@@ -1464,9 +1464,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 /* The group just answered steps back, and stays readable: how it went is the
    feedback. */
 .group.done { opacity: 0.68; }
-/* A missed group, sent once more: what to look at while it sounds. */
-.group.done.review { opacity: 1; border-color: var(--bad); background: var(--surface); }
-.group.done.review .btn { margin-block: -0.5rem; }
+/* But for a missed one sent once more: it is what to look at. */
+.group.done.review { opacity: 1; }
 .group.placeholder {
   display: flex;
   align-items: center;
@@ -1764,9 +1763,10 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
      scroll or a zoom, which would swallow the tap. */
   touch-action: none;
 }
-.keypad.touch-only { display: none; }
+.keypad.touch-only, .train-hint .touch-only { display: none; }
 @media (any-pointer: coarse) {
   .keypad.touch-only { display: grid; }
+  .train-hint .touch-only { display: inline; }
 }
 .keypad-row { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0.35rem; }
 /* ␣ Space wide enough for its word on one line, ⌫ a little narrower, and
@@ -3062,6 +3062,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
    press stay where they are from one task to the next. */
 .lesson-stage {
   display: grid;
+  /* No wider than the card, so five slots shrink to fit a narrow phone. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   justify-items: center;
   min-height: 14.6rem;
@@ -3082,9 +3084,10 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 }
 .lesson-says.good { color: var(--good); }
 .lesson-says.bad { color: var(--bad); }
-.lesson-slots { display: flex; justify-content: center; gap: 0.5rem; }
+.lesson-slots { display: flex; justify-content: center; gap: 0.5rem; width: 100%; }
 .lesson-slot {
   width: 3.4rem;
+  min-width: 0;
   height: 3.9rem;
   line-height: 3.8rem;
   border: 1px solid var(--line-strong);

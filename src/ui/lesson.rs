@@ -135,25 +135,25 @@ pub fn MissedCard(missed: Missed, on_missed: EventHandler<Missed>) -> Element {
     }
 }
 
-/// What the lesson on what was missed is about: "S and U, beside H and V. A
-/// few minutes, not scored."
+/// What the lesson on what was missed is about: "S and U, in groups with H
+/// and V. Not scored."
 fn missed_note(missed: &Missed) -> String {
     let slow = match missed.slow.as_slice() {
         [] => String::new(),
         slow if missed.missed.is_empty() => format!("{}, slow to come", named(slow)),
         slow => format!(", and {}, slow to come", named(slow)),
     };
-    let beside = if missed.beside.is_empty() {
+    let with = if missed.beside.is_empty() {
         String::new()
     } else {
-        format!(", beside {}", named(&missed.beside))
+        format!(" with {}", named(&missed.beside))
     };
     let about = if missed.missed.is_empty() {
         String::new()
     } else {
         named(&missed.missed)
     };
-    format!("{about}{slow}{beside}. A few minutes, not scored.")
+    format!("{about}{slow}, in groups{with}. Not scored.")
 }
 
 /// `letters` as a sentence says them: "K and M", "K, M and U".
@@ -180,8 +180,12 @@ fn part(kind: LessonKind, task: &LessonTask) -> &'static str {
         },
         LessonTask::Tell(_) if kind == LessonKind::First => "Which letter?",
         LessonTask::Tell(_) => "Which was it?",
-        LessonTask::Copy(group) if group.len() == 2 => "Two together",
-        LessonTask::Copy(_) => "Three together",
+        LessonTask::Copy(group) => match group.len() {
+            2 => "Two together",
+            3 => "Three together",
+            4 => "Four together",
+            _ => "Five together",
+        },
     }
 }
 
@@ -196,7 +200,12 @@ fn says(lesson: &Lesson, task: &LessonTask) -> String {
             format!("Which was it? Press {}.", either(lesson.letters()))
         }
         (LessonTask::Copy(group), None) => {
-            let count = if group.len() == 2 { "two" } else { "three" };
+            let count = match group.len() {
+                2 => "two",
+                3 => "three",
+                4 => "four",
+                _ => "five",
+            };
             let what = if lesson.letters().iter().all(char::is_ascii_alphabetic) {
                 "letters"
             } else {
@@ -232,7 +241,7 @@ fn verdict(lesson: &Lesson, adds: Option<char>) -> String {
             );
         }
         (LessonKind::Missed, true) => {
-            return "Those came through this time. Train again to hear them in full groups."
+            return "Those came through this time. Train again to hear them among the rest."
                 .to_string();
         }
         (LessonKind::Missed, false) => {
@@ -742,7 +751,7 @@ mod tests {
                 if !offers {
                     return;
                 }
-                assert!(ui.has("K, beside M. A few minutes, not scored."));
+                assert!(ui.has("K, in groups with M. Not scored."));
                 ui.click("btn-practise-missed");
                 assert_eq!(ui.screen(), "lesson");
                 assert_eq!(task(&mut ui), Some(LessonTask::Meet('K')));
@@ -764,15 +773,16 @@ mod tests {
                 slow: slow.to_vec(),
                 beside: vec!['H'],
                 speed: (20.0, 20.0),
+                length: 3,
             })
         };
         assert_eq!(
             missed(&['S', 'U'], &['5']),
-            "S and U, and 5, slow to come, beside H. A few minutes, not scored."
+            "S and U, and 5, slow to come, in groups with H. Not scored."
         );
         assert_eq!(
             missed(&[], &['5']),
-            "5, slow to come, beside H. A few minutes, not scored."
+            "5, slow to come, in groups with H. Not scored."
         );
     }
 

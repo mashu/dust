@@ -13,11 +13,12 @@
 //! ([`start_from_lesson`]), as long as those settings are nobody's choice
 //! yet.
 //!
-//! Two shorter lessons come later, by the same steps ([`LessonKind`]): one
-//! to meet the character a level just brought in, so that it is heard and
-//! named before it turns up in the middle of a group, and one on what a
-//! session missed. They are sent at the speed the learner practises at, on
-//! a clean band ([`Lesson::sound`]).
+//! Two shorter lessons come later ([`LessonKind`]). One is to meet the
+//! character a level just brought in, by the same steps, so that it is heard
+//! and named before it turns up in the middle of a group. One is on what a
+//! session missed: known characters, that got away inside a group, so each
+//! is heard once and then it is groups all the way. Both are sent at the
+//! speed the learner practises at, on a clean band ([`Lesson::sound`]).
 
 use crate::alignment::edit_distance;
 use crate::missed::Missed;
@@ -39,10 +40,14 @@ const TELLS: usize = 6;
 /// The groups it sends after that: so many, of so many letters.
 const GROUPS: [(usize, usize); 2] = [(5, 2), (3, 3)];
 
-/// What the later lessons send: so many tries at telling each character they
-/// are about, and then so many pairs.
-const DRILL_TELLS: usize = 3;
-const DRILL_PAIRS: usize = 5;
+/// What the lesson to meet a character sends: so many tries at telling it
+/// from the others, and then so many pairs.
+const MEET_TELLS: usize = 3;
+const MEET_PAIRS: usize = 5;
+/// What the lesson on what was missed sends: so many pairs, and then so many
+/// groups as long as the session's.
+const MISSED_PAIRS: usize = 4;
+const MISSED_GROUPS: usize = 6;
 /// How many known characters a new one is told apart from, the ones that
 /// sound most like it.
 const MEET_BESIDE: usize = 3;
@@ -108,6 +113,8 @@ pub struct Lesson {
     /// The character and effective speed it is sent at, where practice has
     /// one.
     speed: Option<(f64, f64)>,
+    /// How long its groups get.
+    longest: usize,
     tasks: Vec<LessonTask>,
     at: usize,
     typed: String,
@@ -143,19 +150,21 @@ impl Lesson {
             vec![character],
             beside,
             speed,
+            2,
             rng,
         )
     }
 
-    /// On what a session missed: each character heard and shown again, told
-    /// from what it was taken for, then copied in pairs, at the speed of
-    /// that session.
+    /// On what a session missed: each character heard and shown again, then
+    /// copied in groups with what it was taken for, two together and then as
+    /// many as the session's groups had, at the speed of that session.
     pub fn on_missed(missed: &Missed, rng: &mut impl Rng) -> Self {
         Self::drill(
             LessonKind::Missed,
             missed.practised(),
             missed.beside.clone(),
             Some(missed.speed),
+            missed.length,
             rng,
         )
     }
@@ -164,7 +173,10 @@ impl Lesson {
     pub fn again(&self, rng: &mut impl Rng) -> Self {
         match self.kind {
             LessonKind::First => Self::on(&self.letters, self.old.len(), rng),
-            kind => Self::drill(kind, self.new.clone(), self.old.clone(), self.speed, rng),
+            kind => {
+                let (new, old) = (self.new.clone(), self.old.clone());
+                Self::drill(kind, new, old, self.speed, self.longest, rng)
+            }
         }
     }
 
@@ -173,6 +185,7 @@ impl Lesson {
         new: Vec<char>,
         old: Vec<char>,
         speed: Option<(f64, f64)>,
+        longest: usize,
         rng: &mut impl Rng,
     ) -> Self {
         // The keys in an order of their own, so that where one is says
@@ -180,25 +193,33 @@ impl Lesson {
         let mut letters: Vec<char> = new.iter().chain(&old).copied().collect();
         letters.sort_unstable();
         letters.dedup();
-        let asks = DRILL_TELLS * new.len();
-        let others = if old.is_empty() { 0 } else { old.len().max(3) };
         let mut tasks: Vec<LessonTask> = new.iter().copied().map(LessonTask::Meet).collect();
-        tasks.extend(
-            tells(&old, &new, asks, others, rng)
-                .into_iter()
-                .map(LessonTask::Tell),
-        );
-        tasks.extend(
-            groups(&letters, &new, DRILL_PAIRS, 2, rng)
-                .into_iter()
-                .map(LessonTask::Copy),
-        );
+        let lengths = if kind == LessonKind::Missed {
+            vec![(MISSED_PAIRS, 2), (MISSED_GROUPS, longest)]
+        } else {
+            let asks = MEET_TELLS * new.len();
+            let others = if old.is_empty() { 0 } else { old.len().max(3) };
+            tasks.extend(
+                tells(&old, &new, asks, others, rng)
+                    .into_iter()
+                    .map(LessonTask::Tell),
+            );
+            vec![(MEET_PAIRS, longest)]
+        };
+        for (count, length) in lengths {
+            tasks.extend(
+                groups(&letters, &new, count, length, rng)
+                    .into_iter()
+                    .map(LessonTask::Copy),
+            );
+        }
         Self {
             kind,
             letters,
             new,
             old,
             speed,
+            longest,
             tasks,
             at: 0,
             typed: String::new(),
@@ -231,6 +252,7 @@ impl Lesson {
             new: new.to_vec(),
             old: old.to_vec(),
             speed: None,
+            longest: GROUPS[GROUPS.len() - 1].1,
             tasks,
             at: 0,
             typed: String::new(),
@@ -419,9 +441,9 @@ pub(crate) fn sounding_like(character: char, known: &[char], count: usize) -> Ve
     near.into_iter().map(|(_, ch)| ch).take(count).collect()
 }
 
-/// `count` groups of `length` letters, each with one of the `new` in it and
-/// none the same as the one before it, so an answer is never the last one
-/// over again.
+/// `count` groups of `length` letters, each with one of the `new` in it, in
+/// turn, and none the same as the one before it, so an answer is never the
+/// last one over again.
 fn groups(
     letters: &[char],
     new: &[char],
@@ -430,10 +452,12 @@ fn groups(
     rng: &mut impl Rng,
 ) -> Vec<String> {
     let mut sent: Vec<String> = Vec::with_capacity(count);
-    for _ in 0..count {
+    let mut turns = new.to_vec();
+    shuffle(&mut turns, rng);
+    for turn in 0..count {
         let mut group: Vec<char> = (0..length).map(|_| letters[pick(letters, rng)]).collect();
         let kept = pick(&group, rng);
-        group[kept] = new[pick(new, rng)];
+        group[kept] = turns[turn % turns.len()];
         if sent
             .last()
             .is_some_and(|last| last.chars().eq(group.iter().copied()))
@@ -662,6 +686,42 @@ mod tests {
 
     /// The later lessons sound as practice does, at its speed and in its
     /// tone, on a band with nothing else on it.
+    /// What was missed was missed in groups, so it is groups that practise
+    /// it: every one with a missed character in it, each of those in turn,
+    /// and as long in the end as the session's were.
+    #[test]
+    fn what_was_missed_is_practised_in_groups_as_long_as_the_sessions() {
+        for (seed, length) in (0..60).flat_map(|seed| [(seed, 2), (seed, 4), (seed, 5)]) {
+            let missed = Missed {
+                missed: vec!['S', 'U'],
+                slow: vec!['5'],
+                beside: vec!['H', 'V'],
+                speed: (22.0, 16.0),
+                length,
+            };
+            let mut rng = SplitMix64::new(seed);
+            let lesson = Lesson::on_missed(&missed, &mut rng);
+            for lesson in [lesson.again(&mut rng), lesson] {
+                assert_eq!(lesson.tasks[..3], ['S', 'U', '5'].map(LessonTask::Meet));
+                let groups: Vec<String> = lesson.tasks[3..]
+                    .iter()
+                    .map(|task| match task {
+                        LessonTask::Copy(group) => group.clone(),
+                        other => panic!("{other:?} among the groups"),
+                    })
+                    .collect();
+                let lengths: Vec<usize> = groups.iter().map(String::len).collect();
+                assert_eq!(lengths[..MISSED_PAIRS], [2; MISSED_PAIRS]);
+                assert_eq!(lengths[MISSED_PAIRS..], [length; MISSED_GROUPS]);
+                assert!(groups.iter().all(|group| group.contains(['S', 'U', '5'])));
+                for ch in ['S', 'U', '5'] {
+                    let holding = groups.iter().filter(|group| group.contains(ch)).count();
+                    assert!(holding >= 3, "{ch} in {groups:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_later_lesson_sounds_as_practice_does_on_a_clean_band() {
         let mut own = TrainingSettings::default();
