@@ -66,6 +66,8 @@ impl TrainingSettings {
             }
         }
         p.keyer_wpm = p.keyer_wpm.clamp(WPM_MIN, WPM_MAX);
+        // Notes no paddle can send are a paddle not taught.
+        p.midi_notes = p.midi_notes.filter(|notes| notes.valid());
         p.group_repeat_min = p.group_repeat_min.clamp(GROUP_REPEAT_MIN, GROUP_REPEAT_MAX);
         p.group_repeat_max = p
             .group_repeat_max

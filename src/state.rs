@@ -81,6 +81,7 @@ pub enum Screen {
     Stats,
     Listen,
     Lesson,
+    Sending,
 }
 
 impl Screen {
@@ -95,6 +96,7 @@ impl Screen {
             Self::Stats => "stats",
             Self::Listen => "listen",
             Self::Lesson => "lesson",
+            Self::Sending => "sending",
         }
     }
 }
@@ -6698,6 +6700,7 @@ mod tests {
             Screen::Stats,
             Screen::Listen,
             Screen::Lesson,
+            Screen::Sending,
         ]
         .into_iter()
         .map(Screen::key)

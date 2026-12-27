@@ -35,6 +35,7 @@ pub mod privacy;
 pub mod results;
 pub mod sampling;
 pub mod scores;
+pub mod sending;
 pub mod settings;
 pub mod settings_charset;
 pub mod settings_station;

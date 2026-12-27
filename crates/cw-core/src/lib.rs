@@ -34,6 +34,7 @@ mod rng;
 mod rulebook;
 mod sampling;
 mod score;
+mod sending;
 mod sequences;
 mod session;
 mod settings;
@@ -91,7 +92,8 @@ pub use heatmap::{
     HEATMAP_MONTHS, HeatmapCell, HeatmapColorMode, HeatmapGrid, HeatmapMonth, build_heatmap,
 };
 pub use keyer::{
-    KeyedLetter, Keyer, KeyerMode, KeyerOutput, Paddle, ToneEdge, paddle_from_bracket,
+    KeyedLetter, Keyer, KeyerMode, KeyerOutput, MidiNote, MidiNotes, Paddle, ToneEdge,
+    midi_contact, paddle_from_bracket,
 };
 pub use lesson::{
     LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonKind, LessonTask, lesson_letters,
@@ -117,6 +119,7 @@ pub use recognition::{
 };
 pub use rng::{Rng, SplitMix64};
 pub use sampling::{CharSamplingState, Sampler, SamplerPrior, generate_training_group};
+pub use sending::{Sending, Sent, sendable_characters, sending_settings};
 pub use sequences::{PresetId, SEQUENCE_PRESETS, SequenceChoice, SequencePreset};
 pub use session::{
     Answered, ChosenSpeed, CountdownTo, Group, GroupResult, GroupSession, SESSION_FORMAT,

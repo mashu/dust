@@ -11,7 +11,7 @@ use cw_core::{
     MonoMs, Sampler, SendStart, Sender, SplitMix64, StationVoice, StreamShow, TrainingSettings,
     Transmission, VOLUME_MAX, VOLUME_MIN, compute_after_group_gap_ms, compute_group_gap_for_wpm,
     generate_callsign, generate_training_group, hear_qsos, lesson_settings, plan_transmission,
-    plan_turn, qso_numbers, resolve_station,
+    plan_turn, qso_numbers, resolve_station, sending_settings,
 };
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -168,6 +168,15 @@ pub fn start_stream(ctx: AppCtx) {
             stream_now.set(None);
             ended
         }
+    });
+}
+
+/// The character the sending practice asks for, as the learner's own key
+/// would send it.
+pub fn start_sending_sample(ctx: AppCtx, ch: char) {
+    let settings = sending_settings(&ctx.settings.peek()).clamp();
+    start_preview_with(ctx, Preview::Letters, settings, |lease, settings| {
+        play_sample(lease, settings, ch.to_string())
     });
 }
 

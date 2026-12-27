@@ -2050,6 +2050,7 @@ fn the_less_used_options_fold_on_their_own_cards_and_say_how_they_are_set() {
                     "paddle-practice",
                     "switch-swap-and-paddles",
                     "switch-paddles-on-the-keys-right-of-p",
+                    "switch-midi-paddle",
                 ],
             ),
             (

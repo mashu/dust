@@ -714,6 +714,8 @@ pub(crate) mod tests {
         p.listen_ragchew = cw_core::RagchewLength::Long;
         p.paddle_swap = true;
         p.paddle_keys_by_place = false;
+        p.midi_paddle = true;
+        p.midi_notes = Some(cw_core::MidiNotes { dit: 62, dah: 60 });
         p.keyer_mode = cw_core::KeyerMode::Ultimatic;
         p.keyer_wpm = 32.0;
         p.fist_variation = 0.6;

@@ -110,7 +110,7 @@ fn StreamGlyph(now: StreamNow, by_letter: bool) -> Element {
 /// A character chip's id. Most characters slug to themselves; `?`, `/`, `.`
 /// and the rest would slug to nothing and share one, so they go by their
 /// code point.
-fn chip_id(ch: char) -> String {
+pub(super) fn chip_id(ch: char) -> String {
     if ch.is_ascii_alphanumeric() {
         control_id("chip", &ch.to_string())
     } else {
@@ -129,7 +129,7 @@ pub fn spoken(pattern: &str) -> String {
 
 /// Dots and dashes drawn as keyed elements rather than punctuation.
 #[component]
-pub fn MorseBars(pattern: String) -> Element {
+pub fn MorseBars(#[props(into)] pattern: String) -> Element {
     rsx! {
         div { class: "listen-morse", "aria-hidden": "true",
             for symbol in pattern.chars() {

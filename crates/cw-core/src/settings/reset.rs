@@ -105,6 +105,8 @@ impl TrainingSettings {
                 // groups, and go back with it.
                 self.playback.paddle_swap = p.paddle_swap;
                 self.playback.paddle_keys_by_place = p.paddle_keys_by_place;
+                self.playback.midi_paddle = p.midi_paddle;
+                self.playback.midi_notes = p.midi_notes;
                 self.playback.keyer_mode = p.keyer_mode;
                 self.playback.keyer_wpm = p.keyer_wpm;
                 self.contest.contest_minutes = from.contest.contest_minutes;

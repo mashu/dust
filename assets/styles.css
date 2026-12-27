@@ -2349,6 +2349,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   border-color: transparent;
   box-shadow: var(--shadow-accent);
 }
+/* A word among the characters. */
+.letter-chip.word-chip { padding: 0 0.9rem; font-family: inherit; font-size: 0.92rem; }
 .listen-stage {
   text-align: center;
   padding: 1.6rem 1rem 1.4rem;
@@ -2442,6 +2444,9 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   border: 1px solid var(--line);
   background: var(--surface-sunken);
 }
+/* How a MIDI paddle stands, under its switch, and what to do about it. */
+.midi-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.85rem; padding-bottom: 0.35rem; }
+.midi-line .hint { flex: 1 1 12rem; }
 .paddle-practice:focus {
   outline: 2px solid var(--copper);
   outline-offset: 1px;
@@ -3131,6 +3136,16 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 }
 .lesson-key:active { background: var(--copper-soft); border-color: var(--copper); }
 .lesson-key:disabled { opacity: 0.45; box-shadow: none; }
+/* What is keyed, under what is asked for: its place kept from the start, so
+   nothing moves as the first element comes, and room for more elements than
+   any character has. */
+.sending-stage { min-height: 16.4rem; }
+.sending-keyed { width: 100%; }
+.sending-keyed .listen-morse { flex-wrap: wrap; margin: 0.9rem 0 0; min-height: 10px; }
+.sending-keyed .listen-morse i { background: var(--ink-dim); }
+.sending-keyed.good .listen-morse i { background: var(--good); }
+.sending-keyed.bad .listen-morse i { background: var(--bad); }
+.sending-key .switch-row { margin-top: 0.4rem; }
 .lesson-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .lesson-actions .btn { min-height: 48px; -webkit-tap-highlight-color: transparent; }
 /* Three ways on: in a row where they fit, and the last under the first two

@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::keyer::KeyerMode;
+use crate::keyer::{KeyerMode, MidiNotes};
 use crate::level::LEVEL_MIN;
 use crate::recognition::RecognitionBands;
 
@@ -428,6 +428,12 @@ pub struct PlaybackSettings {
     /// `+`, `/` or `=` where it puts one there — and only `[` and `]`
     /// typed, however they are, key the paddles.
     pub paddle_keys_by_place: bool,
+    /// A paddle on a MIDI adapter keys Dust too. Off until asked for: a
+    /// browser asks before it lets a page hear MIDI.
+    pub midi_paddle: bool,
+    /// The notes that paddle sends, once it has been taught. None, and the
+    /// notes published paddles send are taken ([`crate::keyer::midi_contact`]).
+    pub midi_notes: Option<MidiNotes>,
     /// How the `[` / `]` paddles time elements. Iambic B unless chosen
     /// otherwise; older saves have no field and load at it too.
     pub keyer_mode: KeyerMode,
@@ -469,6 +475,8 @@ impl Default for PlaybackSettings {
             listen_ragchew: RagchewLength::Short,
             paddle_swap: false,
             paddle_keys_by_place: true,
+            midi_paddle: false,
+            midi_notes: None,
             keyer_mode: KeyerMode::IambicB,
             keyer_wpm: 20.0,
             fist_variation: 0.35,
@@ -1185,6 +1193,7 @@ mod tests {
         s.playback.char_wpm_min = 900.0;
         s.playback.char_wpm_max = -5.0;
         s.playback.keyer_wpm = 900.0;
+        s.playback.midi_notes = Some(MidiNotes { dit: 200, dah: 1 });
         s.playback.effective_wpm_min = -1.0;
         s.playback.effective_wpm_max = 900.0;
         s.playback.extra_word_space_multiplier = -3.0;
@@ -1311,10 +1320,27 @@ mod tests {
                 if let Some(number) = value.as_f64() {
                     assert!(number.is_finite(), "{key} came out {number} from {bad}");
                 }
-                // serde_json writes a non-finite float as null.
-                assert!(!value.is_null(), "{key} came out null from {bad}");
+                // serde_json writes a non-finite float as null. A paddle's
+                // notes are none until it is taught, and written so.
+                assert!(
+                    !value.is_null() || key == "midiNotes",
+                    "{key} came out null from {bad}"
+                );
             }
             assert_eq!(s.clone().clamp(), s, "and it still settles in one pass");
+        }
+    }
+
+    #[test]
+    fn notes_no_paddle_can_send_are_a_paddle_not_taught() {
+        let mut s = TrainingSettings::default();
+        assert_eq!(s.playback.midi_notes, None);
+        let taught = Some(MidiNotes { dit: 60, dah: 62 });
+        s.playback.midi_notes = taught;
+        assert_eq!(s.clone().clamp().playback.midi_notes, taught);
+        for (dit, dah) in [(60, 60), (200, 1)] {
+            s.playback.midi_notes = Some(MidiNotes { dit, dah });
+            assert_eq!(s.clone().clamp().playback.midi_notes, None, "{dit}, {dah}");
         }
     }
 
@@ -2175,6 +2201,8 @@ mod tests {
         s.playback.listen_ragchew = RagchewLength::Long;
         s.playback.paddle_swap = true;
         s.playback.paddle_keys_by_place = false;
+        s.playback.midi_paddle = true;
+        s.playback.midi_notes = Some(MidiNotes { dit: 60, dah: 62 });
         s.playback.keyer_mode = KeyerMode::Ultimatic;
         s.playback.keyer_wpm = 32.0;
         s.playback.group_repeat_min = 2;

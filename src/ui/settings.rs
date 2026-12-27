@@ -18,12 +18,13 @@ use cw_core::{
 use dioxus::prelude::*;
 
 use crate::format::percent;
+use crate::midi::HAS_MIDI;
 use crate::state::Dialogue;
 use crate::ui::app_widgets::SectionReset;
 use crate::ui::band::BandConditionsCard;
 use crate::ui::envelope::EnvelopeCard;
 use crate::ui::help;
-use crate::ui::paddle::PaddlePad;
+use crate::ui::paddle::{MidiControls, PaddlePad};
 use crate::ui::settings_charset::CharsetCard;
 use crate::ui::settings_station::StationCard;
 use crate::ui::widgets::{
@@ -268,6 +269,7 @@ struct SessionShape {
     keyer_mode: KeyerMode,
     keyer_wpm: f64,
     paddle_swap: bool,
+    midi_paddle: bool,
     paddle_keys_by_place: bool,
 }
 
@@ -298,6 +300,7 @@ impl SessionShape {
             keyer_mode: p.keyer_mode,
             keyer_wpm: p.keyer_wpm,
             paddle_swap: p.paddle_swap,
+            midi_paddle: p.midi_paddle,
             paddle_keys_by_place: p.paddle_keys_by_place,
         }
     }
@@ -340,7 +343,13 @@ impl SessionShape {
         } else {
             ""
         };
-        format!("{mode}, {} WPM{swapped}", pretty_number(self.keyer_wpm))
+        let midi = if self.midi_paddle && HAS_MIDI {
+            ", MIDI paddle"
+        } else {
+            ""
+        };
+        let wpm = pretty_number(self.keyer_wpm);
+        format!("{mode}, {wpm} WPM{swapped}{midi}")
     }
 }
 
@@ -573,6 +582,7 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                     checked: s.paddle_keys_by_place,
                     onchange: move |on| settings.write().playback.paddle_keys_by_place = on,
                 }
+                MidiControls {}
             }
         }
     }

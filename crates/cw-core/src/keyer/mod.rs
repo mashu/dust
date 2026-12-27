@@ -31,8 +31,10 @@
 use serde::{Deserialize, Serialize};
 
 mod clock;
+mod midi;
 
 pub use clock::{KeyedLetter, Keyer, KeyerOutput, ToneEdge};
+pub use midi::{MidiNote, MidiNotes, midi_contact};
 
 use crate::morse::{decode_morse_pattern, dot_seconds, is_morse_code_prefix};
 
@@ -116,9 +118,15 @@ pub fn paddle_from_bracket(ch: char, swap: bool) -> Option<Paddle> {
     Some(if swap { paddle.flipped() } else { paddle })
 }
 
+/// How many of a letter's elements are kept: more than any character has,
+/// and than the eight dits of the error sign. A paddle held down keys on for
+/// as long as it is held.
+const PATTERN_KEEP: usize = 12;
+
 /// The Morse character being keyed, element by element.
 #[derive(Clone, Debug, Default)]
 pub struct PaddleDecoder {
+    /// The elements keyed so far, a character's or not.
     pattern: String,
     /// The elements so far begin no character. Whatever follows, the letter
     /// is nothing — not the character its first few elements spelled, which
@@ -128,20 +136,16 @@ pub struct PaddleDecoder {
 }
 
 impl PaddleDecoder {
-    #[cfg(test)]
-    fn is_empty(&self) -> bool {
-        self.pattern.is_empty() && !self.invalid
+    /// The elements keyed so far, the first [`PATTERN_KEEP`] of them.
+    pub fn pattern(&self) -> &str {
+        &self.pattern
     }
 
     pub fn push(&mut self, paddle: Paddle) {
-        if self.invalid {
-            return;
+        if self.pattern.len() < PATTERN_KEEP {
+            self.pattern.push(paddle.mark());
         }
-        self.pattern.push(paddle.mark());
-        if !is_morse_code_prefix(&self.pattern) {
-            self.invalid = true;
-            self.pattern.clear();
-        }
+        self.invalid |= !is_morse_code_prefix(&self.pattern);
     }
 
     /// End the letter: what it decodes to, if it is one, and a clean slate.
@@ -381,7 +385,7 @@ mod tests {
     fn a_letter_is_its_elements_and_then_a_clean_slate() {
         let mut decoder = keyed(&[Paddle::Dah, Paddle::Dit, Paddle::Dah]);
         assert_eq!(decoder.take_letter(), Some('K'));
-        assert!(decoder.is_empty());
+        assert!(decoder.pattern().is_empty());
         assert_eq!(decoder.take_letter(), None, "nothing keyed is no letter");
     }
 
@@ -390,9 +394,9 @@ mod tests {
     #[test]
     fn a_pattern_that_is_no_character_is_no_letter() {
         let mut error_sign = keyed(&[Paddle::Dit; 8]);
-        assert!(!error_sign.is_empty());
+        assert!(!error_sign.pattern().is_empty());
         assert_eq!(error_sign.take_letter(), None);
-        assert!(error_sign.is_empty());
+        assert!(error_sign.pattern().is_empty());
 
         use Paddle::{Dah, Dit};
         let mut stray = keyed(&[Dah, Dit, Dah, Dit, Dah, Dah]);

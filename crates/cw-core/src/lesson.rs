@@ -477,7 +477,7 @@ fn pick(of: &[char], rng: &mut impl Rng) -> usize {
     rng.usize_in(0, of.len().saturating_sub(1))
 }
 
-fn shuffle(letters: &mut [char], rng: &mut impl Rng) {
+pub(crate) fn shuffle(letters: &mut [char], rng: &mut impl Rng) {
     for at in (1..letters.len()).rev() {
         letters.swap(at, rng.usize_in(0, at));
     }
@@ -517,7 +517,12 @@ fn sound_as_a_lesson(settings: &mut TrainingSettings) {
 }
 
 /// The same at these speeds and this pitch.
-fn steady(settings: &mut TrainingSettings, char_wpm: f64, effective_wpm: f64, tone_hz: f64) {
+pub(crate) fn steady(
+    settings: &mut TrainingSettings,
+    char_wpm: f64,
+    effective_wpm: f64,
+    tone_hz: f64,
+) {
     settings.playback.link_char_to_effective = false;
     for (which, value) in [
         (RangeSetting::CharWpm, char_wpm),
