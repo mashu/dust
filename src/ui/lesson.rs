@@ -726,7 +726,8 @@ mod tests {
 
     /// What a session missed can be practised from its results, beside what
     /// it was taken for, and Back leads to those results again. A session
-    /// copied whole offers nothing of the kind.
+    /// copied whole offers nothing of the kind, nor one that sent a single
+    /// character, with nothing to tell it from.
     #[test]
     fn what_a_session_missed_is_practised_from_its_results() {
         for missed in [true, false] {
@@ -746,7 +747,7 @@ mod tests {
                 }
                 assert!(ui.run_until(5_000, |ui| ui.has("Session complete")).await);
                 let sent = recorder.texts().concat();
-                let offers = missed && sent.contains('K');
+                let offers = missed && sent.contains('K') && sent.contains('M');
                 assert_eq!(ui.has("Practise what I missed"), offers, "{}", ui.html());
                 if !offers {
                     return;
