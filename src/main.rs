@@ -32,6 +32,7 @@ mod linux_webview;
 mod live_run;
 #[cfg(feature = "desktop")]
 mod menus;
+mod midi;
 mod page;
 mod page_closed;
 mod page_hidden;

@@ -6,7 +6,7 @@ exclude = ["vendor"]
 resolver = "3"
 
 [workspace.package]
-version = "0.18.0"
+version = "0.19.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.99"
@@ -87,6 +87,17 @@ web-sys = { version = "0.3", optional = true, features = [
     "Headers",
     "Location",
     "MessageEvent",
+    # A paddle on a MIDI adapter: whether the browser would ask about it,
+    # the devices there are, and what they send (src/midi/web.rs).
+    "MidiAccess",
+    "MidiInput",
+    "MidiInputMap",
+    "MidiMessageEvent",
+    "MidiPort",
+    "MidiPortDeviceState",
+    "PermissionState",
+    "PermissionStatus",
+    "Permissions",
     "Request",
     "RequestInit",
     "Response",
@@ -115,6 +126,13 @@ gtk = { version = "0.18", optional = true }
 # (src/ui/display.rs): the version, and the API, wry uses.
 webkit2gtk = { version = "=2.0.1", features = ["v2_40"], optional = true }
 
+# A paddle on a MIDI adapter, off a browser (src/midi/native.rs): ALSA,
+# CoreMIDI or WinMM, whichever the system has. Not on Android, where it links
+# a library that Android 10 brought, and the app runs on 7: that build asks
+# Android's Java (src/midi/android.rs).
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", target_os = "ios"))'.dependencies]
+midir = { version = "0.11", optional = true }
+
 # iOS: claiming an audio session is what makes the app audible at all, and cpal
 # does not do it for us.
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -134,6 +152,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Threading",
+    # Whether Dust's window is the one in front (src/page.rs).
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 # Android: the VM and the activity tao keeps, for asking Android where the
@@ -200,10 +220,10 @@ web = [
 ]
 # Desktop is the system webview (wry). `dx serve --platform desktop` and the
 # shipped installers use this.
-desktop = ["dioxus/desktop", "native-runtime", "native-audio", "dep:gtk", "dep:webkit2gtk", "dep:webbrowser"]
+desktop = ["dioxus/desktop", "native-runtime", "native-audio", "native-midi", "dep:gtk", "dep:webkit2gtk", "dep:webbrowser"]
 # Android/iOS still use a system webview. `dx` enables this feature
 # automatically for `--platform android`.
-mobile = ["dioxus/mobile", "native-runtime", "native-audio"]
+mobile = ["dioxus/mobile", "native-runtime", "native-audio", "native-midi"]
 # Same, minus the audio backend: a fallback for bringing up a new mobile
 # toolchain, since cpal on Android pulls the NDK C++ build for oboe.
 mobile-silent = ["dioxus/mobile", "native-runtime", "silent-audio"]
@@ -211,6 +231,9 @@ mobile-silent = ["dioxus/mobile", "native-runtime", "silent-audio"]
 native-runtime = ["dep:dirs", "dep:flate2", "dep:tokio", "dep:ureq"]
 # cpal output: ALSA/CoreAudio/WASAPI on desktop, AAudio through oboe on Android.
 native-audio = ["dep:cpal"]
+# A paddle on a MIDI adapter, heard through the system: midir, or on Android
+# its Java.
+native-midi = ["dep:midir"]
 # Plays nothing, but keeps a session's timing so the rest of the app is usable.
 silent-audio = []
 

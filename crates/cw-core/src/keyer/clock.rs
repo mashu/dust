@@ -34,6 +34,19 @@ pub struct KeyedLetter {
     pub began: u64,
 }
 
+/// A letter as it was sent, whether or not it spells a character, and from
+/// when to when it was keyed: for practice at sending, which has a use for
+/// both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LetterSent {
+    /// What it spells, if anything.
+    pub letter: Option<char>,
+    /// The paddle contact that opened it, as [`KeyedLetter::began`].
+    pub began: u64,
+    /// Where its last element ended, the letter space after it left out.
+    pub ended: u64,
+}
+
 /// How late a tick can come and the keyer still keep to its own time: the
 /// element it ends is over at the instant it was due, and the space after
 /// it no longer for the wait. A tick later than this has met a stall, not
@@ -63,6 +76,8 @@ pub struct KeyerOutput {
     pub tone_before: Option<ToneEdge>,
     /// A letter that has just ended and spells a character.
     pub letter: Option<KeyedLetter>,
+    /// A letter that has just ended, spelling a character or not.
+    pub sent: Option<LetterSent>,
     /// A word space has run out after the last letter: the word is over,
     /// which a screen of fields takes as Space.
     pub space: bool,
@@ -82,8 +97,27 @@ impl KeyerOutput {
 struct CaughtUp {
     /// The sidetone's last edge on the way, where it is not as it was.
     tone: Option<ToneEdge>,
+    ended: Ended,
+}
+
+/// What a phase, as it ended, ended with it: a letter, whether or not it
+/// spells a character, or a word.
+#[derive(Clone, Copy, Debug, Default)]
+struct Ended {
     letter: Option<KeyedLetter>,
+    sent: Option<LetterSent>,
     space: bool,
+}
+
+impl Ended {
+    /// This, and then what `later` ended.
+    fn and(self, later: Self) -> Self {
+        Self {
+            letter: self.letter.or(later.letter),
+            sent: self.sent.or(later.sent),
+            space: self.space || later.space,
+        }
+    }
 }
 
 /// An electronic keyer, timed by whoever drives it.
@@ -115,6 +149,8 @@ pub struct Keyer {
     phase: Phase,
     /// When the letter under way began: the contact that opened it.
     began: u64,
+    /// When the last element ended.
+    quiet_since: u64,
 }
 
 impl Keyer {
@@ -125,6 +161,7 @@ impl Keyer {
             dit_ms: dit_ms_for_wpm(wpm),
             phase: Phase::Idle,
             began: 0,
+            quiet_since: 0,
         }
     }
 
@@ -152,6 +189,12 @@ impl Keyer {
     /// yet ended by its letter space. Waiting out a word space is not one.
     pub fn letter_open(&self) -> bool {
         !matches!(self.phase, Phase::Idle | Phase::Word { .. })
+    }
+
+    /// The elements of the letter under way, as dots and dashes, whether or
+    /// not they begin a character: none between letters.
+    pub fn pattern(&self) -> &str {
+        self.decoder.pattern()
     }
 
     /// Whether the sidetone is sounding.
@@ -200,6 +243,7 @@ impl Keyer {
                 self.decoder.push(element);
             }
             self.phase = Phase::Gap { since: now };
+            self.quiet_since = now;
         }
         self.moved(caught, sounding, now)
     }
@@ -213,12 +257,11 @@ impl Keyer {
         let mut changed = None;
         while let Some(due) = self.due().filter(|due| *due <= now) {
             let sounding = self.sounding();
-            let (began, letter, space) = self.end_phase(due);
+            let (began, ended) = self.end_phase(due);
             if self.sounding() != sounding {
                 changed = Some(began);
             }
-            caught.letter = caught.letter.or(letter);
-            caught.space |= space;
+            caught.ended = caught.ended.and(ended);
         }
         caught.tone = changed.and_then(|at| self.edge(was_sounding, at));
         caught
@@ -235,8 +278,7 @@ impl Keyer {
         KeyerOutput {
             tone,
             tone_before,
-            space: caught.space,
-            ..self.output(None, caught.letter)
+            ..self.output(None, caught.ended)
         }
     }
 
@@ -244,7 +286,7 @@ impl Keyer {
     pub fn tick(&mut self, now: u64) -> KeyerOutput {
         let was_sounding = self.sounding();
         let Some(due) = self.due().filter(|due| *due <= now) else {
-            return self.output(None, None);
+            return self.output(None, Ended::default());
         };
         // A late element or space ends when it was due, unless its tick met
         // a stall ([`kept_time`]).
@@ -252,11 +294,8 @@ impl Keyer {
             Phase::Element { .. } | Phase::Space { .. } => kept_time(due, now),
             _ => now,
         };
-        let (began, letter, space) = self.end_phase(at);
-        KeyerOutput {
-            space,
-            ..self.output(self.edge(was_sounding, began), letter)
-        }
+        let (began, ended) = self.end_phase(at);
+        self.output(self.edge(was_sounding, began), ended)
     }
 
     /// When the phase under way is due to end, if it ends by time.
@@ -272,30 +311,35 @@ impl Keyer {
     /// End the phase under way at `at`: what follows begins, and when, which
     /// is when the sidetone changes if it does; and the letter, or the word,
     /// that ended.
-    fn end_phase(&mut self, at: u64) -> (u64, Option<KeyedLetter>, bool) {
+    fn end_phase(&mut self, at: u64) -> (u64, Ended) {
         match self.phase {
             Phase::Element { .. } => {
+                self.quiet_since = at;
                 self.phase = Phase::Space {
                     until: at.saturating_add(self.dit_ms),
                 };
-                (at, None, false)
+                (at, Ended::default())
             }
-            Phase::Space { until } => (self.end_space(until, at), None, false),
+            Phase::Space { until } => (self.end_space(until, at), Ended::default()),
             Phase::Gap { since } => {
-                let letter = self.take_letter();
+                let ended = self.end_letter();
                 // A letter begins a word; what spells nothing begins none.
-                self.phase = if letter.is_some() {
+                self.phase = if ended.letter.is_some() {
                     Phase::Word { since }
                 } else {
                     Phase::Idle
                 };
-                (at, letter, false)
+                (at, ended)
             }
             Phase::Word { .. } => {
                 self.phase = Phase::Idle;
-                (at, None, true)
+                let ended = Ended {
+                    space: true,
+                    ..Ended::default()
+                };
+                (at, ended)
             }
-            Phase::Idle | Phase::Contact => (at, None, false),
+            Phase::Idle | Phase::Contact => (at, Ended::default()),
         }
     }
 
@@ -313,18 +357,18 @@ impl Keyer {
             Phase::Space { .. } => !self.paddles.any_held() && !self.paddles.any_remembered(),
             Phase::Word { .. } => {
                 self.phase = Phase::Idle;
-                return self.output(None, None);
+                return self.output(None, Ended::default());
             }
             Phase::Idle | Phase::Contact | Phase::Element { .. } => false,
         };
         // Nothing here sounds or falls silent: a letter keyed in full has
         // no element sounding, and one still being keyed is left as it is.
         if !keyed_in_full {
-            return self.output(None, None);
+            return self.output(None, Ended::default());
         }
         self.phase = Phase::Idle;
-        let letter = self.take_letter();
-        self.output(None, letter)
+        let ended = self.end_letter();
+        self.output(None, ended)
     }
 
     /// Drop everything — the element sounding, the paddles held, the letter
@@ -334,7 +378,7 @@ impl Keyer {
         self.paddles.reset();
         self.decoder = PaddleDecoder::default();
         self.phase = Phase::Idle;
-        self.output(self.edge(was_sounding, now), None)
+        self.output(self.edge(was_sounding, now), Ended::default())
     }
 
     /// End the space between elements due at `until`, at `at`, and say when
@@ -365,12 +409,23 @@ impl Keyer {
         };
     }
 
-    fn take_letter(&mut self) -> Option<KeyedLetter> {
-        let letter = self.decoder.take_letter()?;
-        Some(KeyedLetter {
+    /// End the letter keyed: what it spells, or that it spells nothing.
+    fn end_letter(&mut self) -> Ended {
+        let keyed = !self.decoder.pattern().is_empty();
+        let letter = self.decoder.take_letter().map(|letter| KeyedLetter {
             letter,
             began: self.began,
-        })
+        });
+        let sent = keyed.then(|| LetterSent {
+            letter: letter.map(|keyed| keyed.letter),
+            began: self.began,
+            ended: self.quiet_since,
+        });
+        Ended {
+            letter,
+            sent,
+            space: false,
+        }
     }
 
     /// From the start of a letter's gap to the end of the letter, and to the
@@ -398,12 +453,13 @@ impl Keyer {
         (on != was_sounding).then_some(ToneEdge { on, at })
     }
 
-    fn output(&self, tone: Option<ToneEdge>, letter: Option<KeyedLetter>) -> KeyerOutput {
+    fn output(&self, tone: Option<ToneEdge>, ended: Ended) -> KeyerOutput {
         KeyerOutput {
             tone,
             tone_before: None,
-            letter,
-            space: false,
+            letter: ended.letter,
+            sent: ended.sent,
+            space: ended.space,
             wake_at: self.due(),
         }
     }
@@ -622,6 +678,53 @@ mod tests {
         host.release(Dit, 290);
         let heard = host.heard();
         assert!(heard.contains(&"450 N".to_string()), "{heard:?}");
+    }
+
+    /// A letter sent runs from its first contact to the end of its last
+    /// element, on a keyer and on a straight key, whether or not it spells
+    /// anything.
+    #[test]
+    fn a_letter_sent_says_from_when_to_when() {
+        let sent = |mode, holds: &[(Paddle, u64, u64)]| {
+            let mut keyer = Keyer::new(mode, WPM);
+            let (mut sent, mut wake) = (None, None);
+            let mut edges: Vec<(u64, Paddle, bool)> = Vec::new();
+            for (paddle, down, up) in holds {
+                edges.extend([(*down, *paddle, true), (*up, *paddle, false)]);
+            }
+            for now in 0..4_000 {
+                let mut outs = Vec::new();
+                if wake == Some(now) {
+                    outs.push(keyer.tick(now));
+                }
+                for (_, paddle, down) in edges.iter().filter(|(at, ..)| *at == now) {
+                    outs.push(if *down {
+                        keyer.press(*paddle, now)
+                    } else {
+                        keyer.release(*paddle, now)
+                    });
+                }
+                for out in outs {
+                    sent = sent.or(out.sent);
+                    wake = out.wake_at;
+                }
+            }
+            sent.map(|sent: LetterSent| (sent.letter, sent.began, sent.ended))
+        };
+        // A dah, 180 ms, and a dit after its space: N.
+        let n = [(Dah, 1_000, 1_050), (Dit, 1_100, 1_260)];
+        assert_eq!(
+            sent(KeyerMode::IambicA, &n),
+            Some((Some('N'), 1_000, 1_300))
+        );
+        let n = [(Dah, 1_000, 1_200), (Dit, 1_290, 1_340)];
+        assert_eq!(
+            sent(KeyerMode::Straight, &n),
+            Some((Some('N'), 1_000, 1_340))
+        );
+        // Eight dits and more spell nothing.
+        let (letter, began, ended) = sent(KeyerMode::IambicA, &[(Dit, 500, 1_440)]).unwrap();
+        assert_eq!((letter, began, ended), (None, 500, 1_400));
     }
 
     /// The host's timer can be late: a paddle closed after a letter's space
@@ -1070,5 +1173,69 @@ mod tests {
         let mut keyer = Keyer::new(KeyerMode::IambicA, WPM);
         keyer.set_wpm(12.0);
         assert_eq!(keyer.press(Dit, 0).wake_at, Some(100));
+    }
+
+    /// The elements of the letter under way can be shown as they are keyed,
+    /// and none are left once it has ended.
+    #[test]
+    fn the_letter_under_way_shows_its_elements() {
+        let mut keyer = Keyer::new(KeyerMode::IambicA, WPM);
+        assert_eq!(keyer.pattern(), "");
+        let _ = keyer.press(Dah, 0);
+        let _ = keyer.release(Dah, 10);
+        assert_eq!(keyer.pattern(), "-");
+        let next = keyer.press(Dit, 250);
+        let _ = keyer.release(Dit, 260);
+        assert_eq!(keyer.pattern(), "-.");
+        assert_eq!(keyed_to_the_end(&mut keyer, next.wake_at), "N");
+        assert_eq!(keyer.pattern(), "");
+    }
+
+    /// A letter that spells nothing says so as it ends, with nothing for a
+    /// box to take, whatever it began as: eight dits, or a pattern that
+    /// begins characters and is none. One that spells a character does not.
+    #[test]
+    fn a_letter_that_spells_nothing_is_told_as_it_ends() {
+        let ends = |held: &[(Paddle, u64)]| {
+            let mut keyer = Keyer::new(KeyerMode::IambicA, WPM);
+            let (mut letter, mut unread, mut wake) = (None, 0, None);
+            let mut at = 0;
+            let mut act = |out: KeyerOutput| {
+                letter = letter.or(out.letter.map(|keyed| keyed.letter));
+                unread += u32::from(out.sent.is_some_and(|sent| sent.letter.is_none()));
+                out.wake_at
+            };
+            for (paddle, for_ms) in held {
+                let _ = act(keyer.press(*paddle, at));
+                // Run its elements out before the next paddle closes.
+                let opens = at + for_ms;
+                while let Some(due) = keyer.due().filter(|due| *due < opens) {
+                    let _ = act(keyer.tick(due));
+                }
+                wake = act(keyer.release(*paddle, opens));
+                at = opens + 60;
+            }
+            while let Some(due) = wake {
+                wake = act(keyer.tick(due));
+            }
+            assert_eq!(keyer.pattern(), "");
+            (letter, unread)
+        };
+        // Each dit is 120 ms with its space, each dah 240.
+        assert_eq!(ends(&[(Dit, 7 * 120 + 10)]), (None, 1), "eight dits");
+        assert_eq!(ends(&[(Dit, 130), (Dah, 310)]), (None, 1), "..--");
+        assert_eq!(ends(&[(Dit, 130)]), (Some('I'), 0));
+    }
+
+    /// A paddle left held keys on for as long as it is held, and what is
+    /// shown of it stops growing.
+    #[test]
+    fn a_paddle_left_held_shows_only_so_many_elements() {
+        let mut keyer = Keyer::new(KeyerMode::IambicA, WPM);
+        let mut out = keyer.press(Dit, 0);
+        for _ in 0..200 {
+            out = keyer.tick(out.wake_at.expect("still keying"));
+        }
+        assert_eq!(keyer.pattern(), "............");
     }
 }

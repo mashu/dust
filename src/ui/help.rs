@@ -512,6 +512,10 @@ pub fn session_shape() -> Element {
             }
             dt { "Key · Key speed" }
             dd { "How your [ and ] paddles key, and how fast: straight, iambic A or B, or Ultimatic." }
+            dt { "Pause in sending practice" }
+            dd { "How long Practise sending waits, once you have sent something right, before it asks for the next." }
+            dt { "MIDI paddle" }
+            dd { "A paddle on a USB MIDI adapter, keyed by Dust as [ and ] are, while Dust is the window you are using. The notes adapters are known to send work as they are: 1 and 2, 20 and 21, or 69 and 70 for the dit and the dah. For any others, or to change the paddles over, press Set paddles and then each paddle. An adapter that types [ and ] as a keyboard needs none of this." }
         }
     }
 }

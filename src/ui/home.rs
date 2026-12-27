@@ -11,6 +11,7 @@ use crate::ui::auto_level::AutoLevelCard;
 use crate::ui::figures::History;
 use crate::ui::heatmap::{ActivityHeatmap, Calendar, StreakCard};
 use crate::ui::lesson::{LessonCard, MeetCard};
+use crate::ui::sending::SendingCard;
 use crate::ui::settings_charset::{pileup_callers, pileup_count};
 use crate::ui::settings_station::{
     CallField, CallReading, NameField, SectionEntry, StateEntry, ZoneField, focus_call_field,
@@ -305,6 +306,9 @@ pub fn Home(
     #[props(default)]
     meets: Option<char>,
     #[props(default)] on_meet: EventHandler<()>,
+    /// The sending practice.
+    #[props(default)]
+    on_sending: EventHandler<()>,
     /// Your callsign, typed into the hero while a contest has none it can
     /// read.
     #[props(default)]
@@ -660,6 +664,7 @@ pub fn Home(
             if let Some(character) = meets {
                 MeetCard { character, on_meet }
             }
+            SendingCard { on_sending }
             StreakCard { status: practice.streak }
             if practice.calendar.is_some() {
                 ActivityHeatmap { calendar: practice.calendar }

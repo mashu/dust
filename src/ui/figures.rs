@@ -372,11 +372,12 @@ mod tests {
     }
 
     /// The Stats tabs, in the order the control offers them.
-    const TABS: [&str; 6] = [
+    const TABS: [&str; 7] = [
         "seg-overview",
         "seg-scores",
         "seg-letters",
         "seg-mistakes",
+        "seg-sending",
         "seg-sampling",
         "seg-history",
     ];

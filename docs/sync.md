@@ -172,8 +172,9 @@ holds, as a restore takes a backup's settings, and adds nothing of its own
 until it changes something.
 
 All that stays each device's own: when it last saved a backup file, which
-is a file on that device, and a session or run it has under way, which is
-stored, and synced, once it ends.
+is a file on that device; how sending has gone on it
+(`cw_core::SendingRecord`), of the hand on the paddle there; and a session or
+run it has under way, which is stored, and synced, once it ends.
 
 ## Encryption
 

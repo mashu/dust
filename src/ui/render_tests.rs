@@ -491,6 +491,8 @@ fn stats_count_sessions_from_every_character_set() {
     let html = render_props(
         StatsView,
         StatsViewProps {
+            opens_at: Default::default(),
+            sending: Default::default(),
             settings: TrainingSettings::default(),
             sessions: vec![digits, koch].into(),
             on_delete: None,
@@ -1935,6 +1937,8 @@ fn the_level_up_line_shows_only_where_it_is_what_levels_you_up() {
         render_props(
             StatsView,
             StatsViewProps {
+                opens_at: Default::default(),
+                sending: Default::default(),
                 settings,
                 sessions: vec![session("2026-09-01", 0.85), session("2026-09-02", 0.95)].into(),
                 on_delete: None,

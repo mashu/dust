@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::keyer::KeyerMode;
+use crate::keyer::{KeyerMode, MidiNotes};
 use crate::level::LEVEL_MIN;
 use crate::recognition::RecognitionBands;
 
@@ -37,6 +37,8 @@ pub const EXTRA_WORD_SPACE_MAX: f64 = 8.0;
 pub const GROUP_TIMEOUT_MAX_SEC: f64 = 120.0;
 /// The longest pause after a group before the next one.
 pub const GROUP_PAUSE_MAX_SEC: f64 = 15.0;
+/// Three seconds are enough to look up from the paddle.
+pub const SENDING_PAUSE_MAX_SEC: f64 = 3.0;
 /// The longest count down before a session's first group, in whole seconds.
 pub const COUNTDOWN_MAX_SEC: u32 = 10;
 /// The side tone: where on the dial a station can be heard.
@@ -428,12 +430,21 @@ pub struct PlaybackSettings {
     /// `+`, `/` or `=` where it puts one there — and only `[` and `]`
     /// typed, however they are, key the paddles.
     pub paddle_keys_by_place: bool,
+    /// A paddle on a MIDI adapter keys Dust too. Off until asked for: a
+    /// browser asks before it lets a page hear MIDI.
+    pub midi_paddle: bool,
+    /// The notes that paddle sends, once it has been taught. None, and the
+    /// notes published paddles send are taken ([`crate::keyer::midi_contact`]).
+    pub midi_notes: Option<MidiNotes>,
     /// How the `[` / `]` paddles time elements. Iambic B unless chosen
     /// otherwise; older saves have no field and load at it too.
     pub keyer_mode: KeyerMode,
     /// Speed the paddles send at. Independent of the station's character
     /// speed, which can be a random range.
     pub keyer_wpm: f64,
+    /// Seconds the sending practice waits, once something is sent right,
+    /// before it asks for the next.
+    pub sending_pause_sec: f64,
     /// How far operators' fists stray from a keyer's. Zero is a band of
     /// machines, which is what this was before there was a setting.
     pub fist_variation: f64,
@@ -469,8 +480,11 @@ impl Default for PlaybackSettings {
             listen_ragchew: RagchewLength::Short,
             paddle_swap: false,
             paddle_keys_by_place: true,
+            midi_paddle: false,
+            midi_notes: None,
             keyer_mode: KeyerMode::IambicB,
             keyer_wpm: 20.0,
+            sending_pause_sec: 0.3,
             fist_variation: 0.35,
             group_repeat_min: 1,
             group_repeat_max: 1,
@@ -1185,6 +1199,8 @@ mod tests {
         s.playback.char_wpm_min = 900.0;
         s.playback.char_wpm_max = -5.0;
         s.playback.keyer_wpm = 900.0;
+        s.playback.sending_pause_sec = 900.0;
+        s.playback.midi_notes = Some(MidiNotes { dit: 200, dah: 1 });
         s.playback.effective_wpm_min = -1.0;
         s.playback.effective_wpm_max = 900.0;
         s.playback.extra_word_space_multiplier = -3.0;
@@ -1286,6 +1302,7 @@ mod tests {
             s.playback.group_timeout = bad;
             s.playback.group_pause_sec = bad;
             s.playback.keyer_wpm = bad;
+            s.playback.sending_pause_sec = bad;
             s.playback.fist_variation = bad;
             s.band.side_tone_min = bad;
             s.band.side_tone_max = bad;
@@ -1311,10 +1328,27 @@ mod tests {
                 if let Some(number) = value.as_f64() {
                     assert!(number.is_finite(), "{key} came out {number} from {bad}");
                 }
-                // serde_json writes a non-finite float as null.
-                assert!(!value.is_null(), "{key} came out null from {bad}");
+                // serde_json writes a non-finite float as null. A paddle's
+                // notes are none until it is taught, and written so.
+                assert!(
+                    !value.is_null() || key == "midiNotes",
+                    "{key} came out null from {bad}"
+                );
             }
             assert_eq!(s.clone().clamp(), s, "and it still settles in one pass");
+        }
+    }
+
+    #[test]
+    fn notes_no_paddle_can_send_are_a_paddle_not_taught() {
+        let mut s = TrainingSettings::default();
+        assert_eq!(s.playback.midi_notes, None);
+        let taught = Some(MidiNotes { dit: 60, dah: 62 });
+        s.playback.midi_notes = taught;
+        assert_eq!(s.clone().clamp().playback.midi_notes, taught);
+        for (dit, dah) in [(60, 60), (200, 1)] {
+            s.playback.midi_notes = Some(MidiNotes { dit, dah });
+            assert_eq!(s.clone().clamp().playback.midi_notes, None, "{dit}, {dah}");
         }
     }
 
@@ -2175,8 +2209,11 @@ mod tests {
         s.playback.listen_ragchew = RagchewLength::Long;
         s.playback.paddle_swap = true;
         s.playback.paddle_keys_by_place = false;
+        s.playback.midi_paddle = true;
+        s.playback.midi_notes = Some(MidiNotes { dit: 60, dah: 62 });
         s.playback.keyer_mode = KeyerMode::Ultimatic;
         s.playback.keyer_wpm = 32.0;
+        s.playback.sending_pause_sec = 1.5;
         s.playback.group_repeat_min = 2;
         s.playback.group_repeat_max = 4;
         s.playback.link_group_repeat = false;

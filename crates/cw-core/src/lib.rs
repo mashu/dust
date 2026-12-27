@@ -34,6 +34,7 @@ mod rng;
 mod rulebook;
 mod sampling;
 mod score;
+mod sending;
 mod sequences;
 mod session;
 mod settings;
@@ -91,7 +92,8 @@ pub use heatmap::{
     HEATMAP_MONTHS, HeatmapCell, HeatmapColorMode, HeatmapGrid, HeatmapMonth, build_heatmap,
 };
 pub use keyer::{
-    KeyedLetter, Keyer, KeyerMode, KeyerOutput, Paddle, ToneEdge, paddle_from_bracket,
+    KeyedLetter, Keyer, KeyerMode, KeyerOutput, LetterSent, MidiNote, MidiNotes, MidiStream,
+    Paddle, ToneEdge, midi_contact, paddle_from_bracket,
 };
 pub use lesson::{
     LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonKind, LessonTask, lesson_letters,
@@ -117,6 +119,10 @@ pub use recognition::{
 };
 pub use rng::{Rng, SplitMix64};
 pub use sampling::{CharSamplingState, Sampler, SamplerPrior, generate_training_group};
+pub use sending::{
+    Asking, Compared, GroupTry, GroupsSent, LEFT_OUT, LetterTry, Sending, SendingRecord,
+    SendingTries, UNREADABLE, Went, sendable_characters, sending_settings,
+};
 pub use sequences::{PresetId, SEQUENCE_PRESETS, SequenceChoice, SequencePreset};
 pub use session::{
     Answered, ChosenSpeed, CountdownTo, Group, GroupResult, GroupSession, SESSION_FORMAT,
@@ -135,12 +141,13 @@ pub use settings::{
     MixedAutoLevelAxis, NUM_GROUPS_MAX, NUM_GROUPS_MIN, PILEUP_LEVEL_MAX_DB, PILEUP_LEVEL_MIN_DB,
     PILEUP_SPREAD_MAX, PILEUP_SPREAD_MIN, PlaybackSettings, PracticeWindow, QSB_DEPTH_MAX_DB,
     QSB_RATE_MAX_HZ, QSB_RATE_MIN_HZ, QsoChoice, RF_GAIN_MAX_DB, RF_GAIN_MIN_DB, RagchewLength,
-    RangeSetting, RangeValues, SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ, STARTER_WORDS, STATIONS_MAX,
-    STATIONS_MIN, STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, SettingsSection, SpeedPath, StreamShow,
-    StyleChoice, TrainingSettings, UnreadValue, VOLUME_MAX, VOLUME_MIN, WORD_LIST_MAX, WPM_MAX,
-    WPM_MIN, WordList, adaptive_speed_on, adapts_group_size, adapts_speed, aim_section,
-    characters_in_play, class_reading, clean_word, compute_char_pool, current_practice_window,
-    newest_unlocked, power_reading, section_code, state_code, unlocked_practice_count,
+    RangeSetting, RangeValues, SENDING_PAUSE_MAX_SEC, SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ,
+    STARTER_WORDS, STATIONS_MAX, STATIONS_MIN, STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, SettingsSection,
+    SpeedPath, StreamShow, StyleChoice, TrainingSettings, UnreadValue, VOLUME_MAX, VOLUME_MIN,
+    WORD_LIST_MAX, WPM_MAX, WPM_MIN, WordList, adaptive_speed_on, adapts_group_size, adapts_speed,
+    aim_section, characters_in_play, class_reading, clean_word, compute_char_pool,
+    current_practice_window, newest_unlocked, power_reading, section_code, state_code,
+    unlocked_practice_count,
 };
 pub use span::LengthForecast;
 pub use speed::SpeedForecast;

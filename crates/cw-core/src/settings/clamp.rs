@@ -6,8 +6,9 @@ use super::{
     LETTER_LEVEL_CEILING, MASTER_VOLUME_MAX, MASTER_VOLUME_MIN, MY_SENDING_MAX_DB,
     MY_SENDING_OFF_DB, MY_WPM_MAX, MY_WPM_MIN, NUM_GROUPS_MAX, NUM_GROUPS_MIN, PILEUP_LEVEL_MAX_DB,
     PILEUP_LEVEL_MIN_DB, PILEUP_SPREAD_MAX, PILEUP_SPREAD_MIN, QSB_RATE_MAX_HZ, QSB_RATE_MIN_HZ,
-    RF_GAIN_MAX_DB, RF_GAIN_MIN_DB, SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ, STATIONS_MAX, STATIONS_MIN,
-    STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, TrainingSettings, VOLUME_MAX, VOLUME_MIN, WPM_MAX, WPM_MIN,
+    RF_GAIN_MAX_DB, RF_GAIN_MIN_DB, SENDING_PAUSE_MAX_SEC, SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ,
+    STATIONS_MAX, STATIONS_MIN, STEEPNESS_MAX_MS, STEEPNESS_MIN_MS, TrainingSettings, VOLUME_MAX,
+    VOLUME_MIN, WPM_MAX, WPM_MIN,
 };
 use crate::callsign::{CALLSIGN_TIER_MAX, CALLSIGN_TIER_MIN};
 use crate::level::LEVEL_MIN;
@@ -66,6 +67,8 @@ impl TrainingSettings {
             }
         }
         p.keyer_wpm = p.keyer_wpm.clamp(WPM_MIN, WPM_MAX);
+        // Notes no paddle can send are a paddle not taught.
+        p.midi_notes = p.midi_notes.filter(|notes| notes.valid());
         p.group_repeat_min = p.group_repeat_min.clamp(GROUP_REPEAT_MIN, GROUP_REPEAT_MAX);
         p.group_repeat_max = p
             .group_repeat_max
@@ -78,6 +81,7 @@ impl TrainingSettings {
             .clamp(EXTRA_WORD_SPACE_MIN, EXTRA_WORD_SPACE_MAX);
         p.group_timeout = p.group_timeout.clamp(0.0, GROUP_TIMEOUT_MAX_SEC);
         p.group_pause_sec = p.group_pause_sec.clamp(0.0, GROUP_PAUSE_MAX_SEC);
+        p.sending_pause_sec = p.sending_pause_sec.clamp(0.0, SENDING_PAUSE_MAX_SEC);
         p.countdown_sec = p.countdown_sec.min(COUNTDOWN_MAX_SEC);
 
         let b = &mut self.band;
@@ -191,6 +195,7 @@ impl TrainingSettings {
         fix(&mut p.group_timeout, dp.group_timeout);
         fix(&mut p.group_pause_sec, dp.group_pause_sec);
         fix(&mut p.keyer_wpm, dp.keyer_wpm);
+        fix(&mut p.sending_pause_sec, dp.sending_pause_sec);
         fix(&mut p.fist_variation, dp.fist_variation);
         let (b, db) = (&mut self.band, &d.band);
         fix(&mut b.side_tone_min, db.side_tone_min);

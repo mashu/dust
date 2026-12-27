@@ -48,6 +48,8 @@ thread_local! {
     /// How many times the page has asked to be scrolled to its top since a
     /// test last looked.
     static SCROLLS_ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The control the page asked last to be scrolled to.
+    static SCROLL_TO_ASKED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     /// What listens for a click anywhere off a widget's own squares.
     static ELSEWHERE: std::cell::RefCell<Vec<Callback<()>>> = const { std::cell::RefCell::new(Vec::new()) };
     /// How many times each component that tells of it has rendered since a
@@ -78,6 +80,12 @@ pub fn ask_focus(id: &str, script: &str) {
 /// script; here a [`Ui`] counts it ([`Ui::take_scrolls`]).
 pub fn ask_scroll_to_top() {
     SCROLLS_ASKED.set(SCROLLS_ASKED.get() + 1);
+}
+
+/// The page asks to be scrolled to a control: a [`Ui`] keeps which
+/// ([`Ui::take_scroll_to`]).
+pub fn ask_scroll_to(id: &str) {
+    SCROLL_TO_ASKED.set(Some(id.to_string()));
 }
 
 /// The page listens for a click anywhere off a widget's own squares, and for
@@ -1060,6 +1068,7 @@ impl Ui {
         // What an earlier page asked for is not this one's to do.
         FOCUS_ASKED.take();
         SCROLLS_ASKED.take();
+        SCROLL_TO_ASKED.take();
         ELSEWHERE.take();
         FILE_READS_HELD.set(false);
         FILES_NEVER_READ.take();
@@ -1142,6 +1151,12 @@ impl Ui {
     /// was last called.
     pub fn take_scrolls(&mut self) -> usize {
         SCROLLS_ASKED.take()
+    }
+
+    /// The control the page asked to be scrolled to since this was last
+    /// called.
+    pub fn take_scroll_to(&mut self) -> Option<String> {
+        SCROLL_TO_ASKED.take()
     }
 
     /// How many times `component` rendered since this was last called for

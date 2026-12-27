@@ -44,7 +44,13 @@ const UNREAD_VALUES_MAX_BYTES: usize = 16_384;
 /// The settings of the device, which a restore keeps as they are here
 /// ([`TrainingSettings::keep_device_settings`]), by the keys a save
 /// holds them under.
-const DEVICE_KEYS: [&str; 3] = ["masterVolume", "paddleSwap", "paddleKeysByPlace"];
+const DEVICE_KEYS: [&str; 5] = [
+    "masterVolume",
+    "paddleSwap",
+    "paddleKeysByPlace",
+    "midiPaddle",
+    "midiNotes",
+];
 
 /// Settings as they are written: every section flattened into one object,
 /// and Contest written as Callsigns with `contestActive` beside it, a key
@@ -443,12 +449,16 @@ impl TrainingSettings {
                 settings.band.master_volume,
                 settings.playback.paddle_swap,
                 settings.playback.paddle_keys_by_place,
+                settings.playback.midi_paddle,
+                settings.playback.midi_notes,
             )
         };
         let differed = device(self) != device(here);
         self.band.master_volume = here.band.master_volume;
         self.playback.paddle_swap = here.playback.paddle_swap;
         self.playback.paddle_keys_by_place = here.playback.paddle_keys_by_place;
+        self.playback.midi_paddle = here.playback.midi_paddle;
+        self.playback.midi_notes = here.playback.midi_notes;
         for key in DEVICE_KEYS {
             match here.unread_values.get(key) {
                 Some(kept) => {
@@ -626,6 +636,7 @@ impl<'de> Deserialize<'de> for TrainingSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keyer::MidiNotes;
     use crate::rulebook::CallerOdds;
     use crate::sequences::{PresetId, SequenceChoice};
     use crate::settings::{
@@ -1097,14 +1108,18 @@ mod tests {
         let mut here = TrainingSettings::default();
         here.band.master_volume = 0.3;
         here.playback.paddle_swap = true;
+        here.playback.midi_paddle = true;
         let mut restored = TrainingSettings::default();
         restored.curriculum.level = 14;
         restored.playback.paddle_keys_by_place = false;
+        restored.playback.midi_notes = Some(MidiNotes { dit: 60, dah: 62 });
         assert!(restored.keep_device_settings(&here));
         assert_eq!(restored.curriculum.level, 14);
         assert_eq!(restored.band.master_volume, 0.3);
         assert!(restored.playback.paddle_swap);
         assert!(restored.playback.paddle_keys_by_place);
+        assert!(restored.playback.midi_paddle);
+        assert_eq!(restored.playback.midi_notes, None);
         assert!(!restored.clone().keep_device_settings(&here), "the same");
 
         // A later build's paddle keys here, which this build reads as its

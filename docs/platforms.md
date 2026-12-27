@@ -616,6 +616,47 @@ so unlock or close it from the main window.
 The see-through background needs a compositor, which every Wayland desktop
 has; without one it is drawn solid.
 
+## MIDI paddles
+
+A paddle on a USB MIDI adapter (**Settings → Session shape → Key and
+paddles → MIDI paddle**) closes the same contacts as `[` and
+`]`: a note starting is a paddle closed, the note ending is it opened, on any
+channel. The key's mode, its speed and its sidetone are Dust's own. It is off
+until it is turned on, and stays each device's own, as the other paddle
+settings do.
+
+| | Heard through | |
+| --- | --- | --- |
+| Web app | the browser's Web MIDI | Chrome, Edge and Firefox, on a computer, and Chrome on Android; the browser asks before the page hears any. Safari has none, and so no browser on an iPhone or iPad |
+| Linux, macOS, Windows | [midir](https://github.com/Boddlnagg/midir): ALSA, CoreMIDI, WinMM | On Windows a device that another program has open is not to be had until it is closed there |
+| iOS app | midir, CoreMIDI | |
+| Android app | Android's Java, `android.media.midi` (`android/MainActivity.kt`) | On every version the app runs on, 7 and later: this interface came with Android 6. midir is not used, as it links a library of Android 10, without which the app would not open. A phone made without MIDI says so. Devices plugged in are heard, and other apps that offer MIDI are not |
+
+No two makers agree on the notes, so those known are taken as they are, and
+any other pair is taught by pressing each paddle in turn (`cw_core::MidiNotes`,
+kept as `midiNotes`). Once taught, only the taught notes key.
+
+| Dit | Dah | Sent by |
+| --- | --- | --- |
+| 1 | 2 | [Vail adapter](https://github.com/Vail-CW/vail-adapter) in its MIDI mode, [DF7CB's Digispark keyer](https://df7cb.de/blog/2022/midicwkeyer.html) |
+| 20 | 21 | [HaliKey MIDI](https://halibut-electronics.github.io/HaliKey/User%20Guide-MIDI.pdf), as its guide suggests |
+| 69 | 70 | [MorseOSLAB](https://github.com/hamhobbypl/morseoslab) interfaces |
+
+Note 0 is a straight key, on the Vail adapter, and closes the dit's contact:
+with the key set to Straight, either contact is the key. A Vail adapter
+starts as a keyboard that types Ctrl, and sends MIDI once a program that
+knows it has asked it to; Dust does not ask.
+
+The notes are taken only while Dust is the window in use, as keys are, so
+that a paddle keying a rig through another program does not key Dust behind
+it. A paddle let go is always heard, and one held as its device is pulled
+out is let go (`src/ui/paddle/midi.rs`).
+
+Tested without a device: the notes, the keying and the settings natively,
+with devices made up by hand (`src/midi/fake.rs`). What asks a real system
+or browser for its devices (`src/midi/native.rs`, `src/midi/web.rs`,
+`src/midi/android.rs` and the Kotlin it asks) no test runs.
+
 ## The first frame
 
 Every build has the stylesheet before it paints anything, so the app is
@@ -834,6 +875,7 @@ it is closed. No test suspends a page.
 Updating the app does not clear any of it. The `localStorage` keys
 (`dust_settings`, `dust_auto_adjust_*`, `dust_theme`, `dust_tutorial_done`,
 `dust_told_of_paddle_keys`, `dust_asked_about_lock`, `dust_last_backup`,
+`dust_sending`,
 `dust_open_session_*`, `dust_history_stamp`, and the history older builds
 keep whole, `dust_sessions` and `dust_deleted`), the database `dust_history`
 and the file names are not versioned; the history says how it is kept, in

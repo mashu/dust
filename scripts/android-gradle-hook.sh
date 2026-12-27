@@ -62,7 +62,8 @@
 # dx at) keeps the webview clear of the system bars and the keyboard once
 # Android 15 draws it edge to edge, and its theme (assets/android/values*)
 # colours the bars without the deprecated calls. It asks Play services for
-# sync's sign-in too.
+# sync's sign-in too, and listens to MIDI paddles, which takes no
+# permission.
 #
 # Source this and call install_android_gradle_hook before
 # `dx bundle --platform android`. The caller removes $ANDROID_GRADLE_HOOK

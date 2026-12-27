@@ -8,8 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use cw_core::{
-    CharSetMode, Missed, QsoChoice, QsoKind, RagchewLength, SessionEvent, TrainingSettings,
-    compute_char_pool, to_meet,
+    CharSetMode, Missed, QsoChoice, QsoKind, RagchewLength, SendingRecord, SessionEvent,
+    TrainingSettings, compute_char_pool, to_meet,
 };
 use dioxus::prelude::*;
 
@@ -22,7 +22,7 @@ use crate::persist::record::RecordId;
 use crate::playback;
 use crate::session_runtime::{resume_session, send_event, start_session};
 use crate::state::SyncStatus;
-use crate::state::{AppCtx, Finished, Preview, Screen, TypedAnswer};
+use crate::state::{AppCtx, Aside, Finished, Preview, Screen, TypedAnswer};
 use crate::time::{mono_ms, sleep_ms};
 use crate::ui::backup::Backups;
 use crate::ui::contest::ContestRunView;
@@ -32,8 +32,9 @@ use crate::ui::home::{Home, Practice};
 use crate::ui::lesson::{LessonView, Welcome};
 use crate::ui::listen::ListenView;
 use crate::ui::results::ResultsView;
+use crate::ui::sending::SendingRoute;
 use crate::ui::settings::SettingsView;
-use crate::ui::stats::StatsView;
+use crate::ui::stats::{StatsTab, StatsView};
 use crate::ui::sync::SyncView;
 use crate::ui::today::use_today;
 use crate::ui::tour;
@@ -64,6 +65,7 @@ pub fn Route(screen: Screen) -> Element {
         Screen::Stats => rsx! { StatsRoute {} },
         Screen::Listen => rsx! { ListenRoute {} },
         Screen::Lesson => rsx! { LessonRoute {} },
+        Screen::Sending => rsx! { SendingRoute {} },
         Screen::Training => rsx! { TrainingRoute {} },
         Screen::Results => rsx! { ResultsRoute {} },
     }
@@ -76,6 +78,7 @@ fn HomeRoute() -> Element {
     let on_listen = use_callback(move |()| ctx.go_to(Screen::Listen));
     let on_lesson = use_callback(move |()| lesson_runtime::open(ctx));
     let on_meet = use_callback(move |()| lesson_runtime::meet(ctx));
+    let on_sending = use_callback(move |()| ctx.go_to(Screen::Sending));
     let meets = use_memo(move || to_meet(&ctx.settings.read(), &ctx.sessions.read()));
     let on_tour = use_callback(move |()| tour::open(ctx));
     let first_launch = use_memo(move || ctx.first_launch());
@@ -134,6 +137,7 @@ fn HomeRoute() -> Element {
             on_listen,
             on_lesson,
             on_meet,
+            on_sending,
             on_call,
             on_name,
             on_state,
@@ -167,6 +171,7 @@ fn SettingsRoute() -> Element {
             hearing: preview.is_qsos(),
             dialogue: ctx.dialogue.read().clone(),
             on_hear_qsos,
+            for_paddles: *ctx.aside.peek() == Some(Aside::Paddles),
         }
     }
 }
@@ -199,7 +204,7 @@ fn use_qsos_follow(ctx: AppCtx) {
 /// preview needs. The stream of groups plays on, and so do QSOs overheard:
 /// heard out of sight is what they are for, copied while you work in
 /// another program or listened to with a phone put away ([`crate::keep_playing`]).
-fn use_preview_stop_when_hidden(ctx: AppCtx, slot: &'static str) {
+pub(crate) fn use_preview_stop_when_hidden(ctx: AppCtx, slot: &'static str) {
     use_page_hidden(slot, move || {
         let preview = ctx.preview.peek().clone();
         if preview != Preview::Idle && !preview.plays_on() {
@@ -330,8 +335,14 @@ fn StatsRoute() -> Element {
     // ones, is drawn again only for what it shows.
     let on_save = use_callback(move |()| ctx.save_backup());
     let sync = use_sync_view(ctx, today());
+    let sending = use_hook(move || Rc::new(crate::ui::sending::kept(ctx)));
     rsx! {
         StatsView {
+            opens_at: match *ctx.aside.peek() {
+                Some(Aside::HowYouSend) => StatsTab::Sending,
+                _ => StatsTab::Overview,
+            },
+            sending: SendingRecord::clone(&sending),
             settings: ctx.settings.read().clone(),
             sessions: history(),
             today: today(),

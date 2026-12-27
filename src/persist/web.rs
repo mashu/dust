@@ -53,6 +53,7 @@ const BLOB_KEYS: BlobKeys = BlobKeys {
 };
 const AUTO_PREFIX: &str = "dust_auto_adjust_";
 const LAST_BACKUP_KEY: &str = "dust_last_backup";
+const SENDING_KEY: &str = "dust_sending";
 /// What sync keeps ([`Store::load_sync`]).
 const SYNC_KEY: &str = "dust_sync";
 /// The sessions and runs marked open ([`Store::mark_open`]): each page's
@@ -614,6 +615,14 @@ impl Store for WebStore {
         for key in keys {
             let _ = store.remove_item(&counters_key(key));
         }
+    }
+
+    fn load_sending(&self) -> Option<String> {
+        storage()?.get_item(SENDING_KEY).ok().flatten()
+    }
+
+    fn save_sending(&self, record: &str) -> bool {
+        storage().is_some_and(|store| store.set_item(SENDING_KEY, record).is_ok())
     }
 
     fn last_backup(&self) -> Option<u64> {

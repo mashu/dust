@@ -110,7 +110,7 @@ fn StreamGlyph(now: StreamNow, by_letter: bool) -> Element {
 /// A character chip's id. Most characters slug to themselves; `?`, `/`, `.`
 /// and the rest would slug to nothing and share one, so they go by their
 /// code point.
-fn chip_id(ch: char) -> String {
+pub(super) fn chip_id(ch: char) -> String {
     if ch.is_ascii_alphanumeric() {
         control_id("chip", &ch.to_string())
     } else {
@@ -118,18 +118,25 @@ fn chip_id(ch: char) -> String {
     }
 }
 
-/// `pattern` as an operator says it: "dah di dah" for K's.
+/// `pattern` as an operator says it: "dah di dah" for K's, and "dah dit" for
+/// N's. A dot is "di", and "dit" where it is the last.
 pub fn spoken(pattern: &str) -> String {
+    let last = pattern.chars().count().saturating_sub(1);
     let said: Vec<&str> = pattern
         .chars()
-        .map(|symbol| if symbol == '.' { "di" } else { "dah" })
+        .enumerate()
+        .map(|(at, symbol)| match symbol {
+            '.' if at == last => "dit",
+            '.' => "di",
+            _ => "dah",
+        })
         .collect();
     said.join(" ")
 }
 
 /// Dots and dashes drawn as keyed elements rather than punctuation.
 #[component]
-pub fn MorseBars(pattern: String) -> Element {
+pub fn MorseBars(#[props(into)] pattern: String) -> Element {
     rsx! {
         div { class: "listen-morse", "aria-hidden": "true",
             for symbol in pattern.chars() {
@@ -476,8 +483,18 @@ pub fn ListenView(
 
 #[cfg(test)]
 mod tests {
-    use super::{CharState, chip_id};
+    use super::{CharState, chip_id, spoken};
     use crate::state::StreamNow;
+
+    /// As operators say it: a dot that ends a character is "dit".
+    #[test]
+    fn a_dot_is_said_dit_where_it_is_the_last() {
+        let said = [".", "-.", "-.-", "...", "--", ""].map(spoken);
+        assert_eq!(
+            said,
+            ["dit", "dah dit", "dah di dah", "di di dit", "dah dah", ""]
+        );
+    }
 
     /// A character is at its brightest only while it is the one heard, and
     /// past, to fade, from the moment it no longer is: an earlier letter

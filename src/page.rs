@@ -174,6 +174,60 @@ pub(crate) fn scroll_to_top() {
     });
 }
 
+/// Scroll the page to the control with this id, at its head.
+pub(crate) fn scroll_to_head_of(id: &str) {
+    // Tests have no page to run it on: the harness keeps what was asked for.
+    #[cfg(test)]
+    crate::testing::ask_scroll_to(id);
+    #[cfg(not(test))]
+    {
+        let script = format!("document.getElementById({id:?})?.scrollIntoView();");
+        dioxus::core::spawn_forever(async move {
+            let _ = dioxus::prelude::document::eval(&script).await;
+        });
+    }
+}
+
+/// Whether Dust is what the learner is using now, rather than another
+/// window or tab: what a key pressed would reach. For what comes in by
+/// itself, as a MIDI paddle's notes do, whatever window is up.
+pub fn in_use() -> bool {
+    #[cfg(test)]
+    return IN_USE.get();
+    // A page is asked itself. It says no with its address bar, or the
+    // browser's own tools, in use, where a key would not reach it either.
+    #[cfg(all(feature = "web", not(test)))]
+    return web_sys::window()
+        .and_then(|window| window.document())
+        .is_none_or(|document| document.has_focus().unwrap_or(true));
+    #[cfg(all(feature = "desktop", not(windows), not(test)))]
+    return dioxus::desktop::window().window.is_focused();
+    // WebView2 keeps the keyboard in a window of its own inside Dust's, and
+    // then Dust's own says it has no focus: which window is in front is
+    // Windows' to say.
+    #[cfg(all(feature = "desktop", windows, not(test)))]
+    return {
+        use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+        // SAFETY: it takes nothing, and gives a handle only compared here.
+        let front = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        front as isize == dioxus::desktop::window().window.hwnd()
+    };
+    // A phone's app is in use for as long as it runs.
+    #[cfg(not(any(feature = "web", feature = "desktop", test)))]
+    return true;
+}
+
+#[cfg(test)]
+thread_local! {
+    static IN_USE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Have another window in use, or Dust again, for a test.
+#[cfg(test)]
+pub fn set_in_use(in_use: bool) {
+    IN_USE.set(in_use);
+}
+
 /// While the calling component is mounted, `heard` hears each message the
 /// page sends (`dioxus.send`) from the script `script` builds, until the
 /// page's end of it fails or a message does not read as a `T`.

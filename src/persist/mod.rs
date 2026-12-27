@@ -106,6 +106,12 @@ pub trait Store {
     }
     fn save_auto_counters(&self, key: &CountersKey, counters: AutoLevelCounters);
     fn clear_auto_counters(&self, keys: &[CountersKey]);
+    /// How sending has gone, as it was last kept
+    /// ([`cw_core::SendingRecord`]): none before anything was sent. It stays
+    /// on this device.
+    fn load_sending(&self) -> Option<String>;
+    /// Keep `record` of how sending has gone, and say whether it is kept.
+    fn save_sending(&self, record: &str) -> bool;
     /// When a backup was last saved, in milliseconds since the epoch.
     fn last_backup(&self) -> Option<u64>;
     fn mark_backup(&self, at: u64);
@@ -714,6 +720,9 @@ pub(crate) mod tests {
         p.listen_ragchew = cw_core::RagchewLength::Long;
         p.paddle_swap = true;
         p.paddle_keys_by_place = false;
+        p.sending_pause_sec = 1.2;
+        p.midi_paddle = true;
+        p.midi_notes = Some(cw_core::MidiNotes { dit: 62, dah: 60 });
         p.keyer_mode = cw_core::KeyerMode::Ultimatic;
         p.keyer_wpm = 32.0;
         p.fist_variation = 0.6;

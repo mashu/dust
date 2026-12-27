@@ -1,17 +1,19 @@
-//! The paddle keyer wired to `[` / `]` — USB HID paddles included.
+//! The paddle keyer wired to `[` / `]` — USB HID paddles included — and to
+//! a paddle on a MIDI adapter ([`midi`]).
 //!
 //! The app has one keyer, so a paddle works on every screen and its sidetone
 //! does not wait on a training session to have opened the player. While a
 //! training group's answer box is open the keyer types into it, and during
 //! a contest run into the field with the cursor, where a word space keyed is
-//! Space; on Settings what it decodes shows on the practice pad. Its timing
+//! Space; on Settings what it decodes shows on the practice pad, and the
+//! sending practice reads it back element by element. Its timing
 //! is cw-core's [`Keyer`]; this module gives it keys, a clock and a sound.
 
 use std::rc::Rc;
 
 use cw_core::{
-    KeyedLetter, Keyer, KeyerMode, KeyerOutput, MonoMs, Paddle, ToneEdge, TrainingSettings,
-    paddle_from_bracket,
+    KeyedLetter, Keyer, KeyerMode, KeyerOutput, LetterSent, MonoMs, Paddle, ToneEdge,
+    TrainingSettings, paddle_from_bracket,
 };
 use dioxus::prelude::*;
 
@@ -21,6 +23,10 @@ use crate::time::mono_ms;
 #[cfg(not(all(feature = "desktop", not(test))))]
 use crate::time::sleep_ms;
 use crate::ui::widgets::{INPUT_METHOD_KEY_CODE, TOUCH_BUILD, control_id, key_code};
+
+mod midi;
+
+pub use midi::{MidiControls, PaddleChip};
 
 /// How many decoded characters the practice pad keeps: about a line's worth.
 const HEARD_KEEP: usize = 32;
@@ -115,7 +121,7 @@ fn plain_key_types(_code: &str) -> Option<bool> {
 }
 
 /// Which paddle contacts are closed, and by which key: the code of the key
-/// that closed each.
+/// that closed each, or of the MIDI note ([`midi`]).
 ///
 /// A key's release opens the contact it closed, whatever it types by then.
 /// A bracket typed with AltGr or Option — `[` is AltGr+8 on a German
@@ -384,6 +390,25 @@ struct AnswerBox {
     open: bool,
     letter: Callback<BoxLetter>,
     space: Option<Callback>,
+    /// For the sending practice, which shows what is keyed: each letter as
+    /// it ends, one that spells no character among them.
+    sent: Option<Callback<LetterSent>>,
+}
+
+/// What is keyed of a letter, for the sending practice to show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Elements {
+    /// As dots and dashes.
+    pub pattern: String,
+    /// Whether the letter has ended, rather than being under way.
+    pub ended: bool,
+}
+
+impl Elements {
+    /// Whether a letter is being keyed now.
+    pub fn under_way(&self) -> bool {
+        !self.ended && !self.pattern.is_empty()
+    }
 }
 
 /// A letter for a box, and when it was keyed: the first contact of its
@@ -412,6 +437,9 @@ pub struct PaddleKeys {
     screen: Signal<Screen>,
     /// What the practice pad shows: the last few letters keyed on Settings.
     heard: Signal<String>,
+    /// The letter being keyed on the sending practice, or the last one
+    /// keyed there.
+    elements: Signal<Elements>,
     /// Why the sidetone cannot sound, once a try has found out.
     sidetone_error: Signal<Option<String>>,
     /// Which key events the page's root keys the paddles from.
@@ -448,6 +476,7 @@ pub fn use_paddle_keys(
                 settings,
                 screen,
                 heard: Signal::new(String::new()),
+                elements: Signal::new(Elements::default()),
                 sidetone_error: Signal::new(None),
                 root: ROOT_KEYS,
                 typed_field: CopyValue::new(None),
@@ -464,21 +493,21 @@ pub fn use_paddle_keys(
     });
 
     // A new screen starts the keyer clean: a letter half keyed on one screen
-    // is not the next one's. Settings is where the paddles are tried, so
-    // arriving there opens the sidetone ahead of the first squeeze — the
-    // first element is then one audio buffer late, not a stream start — and
-    // finds out whether it can sound at all, and the output is kept awake
-    // there. Anywhere else it sleeps once quiet, and the first squeeze
-    // wakes it.
+    // is not the next one's. Settings is where the paddles are tried, and
+    // the sending practice is all keying, so arriving there opens the
+    // sidetone ahead of the first squeeze — the first element is then one
+    // audio buffer late, not a stream start — and finds out whether it can
+    // sound at all, and the output is kept awake there. Anywhere else it
+    // sleeps once quiet, and the first squeeze wakes it.
     use_effect(move || {
-        let on_settings = screen() == Screen::Settings;
+        let for_the_paddles = matches!(screen(), Screen::Settings | Screen::Sending);
         keys.stop();
         let mut heard = keys.heard;
         if !heard.peek().is_empty() {
             heard.set(String::new());
         }
-        keys.app.read().keep_output_ready(on_settings);
-        if on_settings {
+        keys.app.read().keep_output_ready(for_the_paddles);
+        if for_the_paddles {
             keys.open_sidetone();
         }
     });
@@ -489,6 +518,7 @@ pub fn use_paddle_keys(
     listen_native_paddles(keys);
     listen_document_paddles(keys);
     listen_page_paddles(keys);
+    midi::listen_midi_paddle(keys);
     keys
 }
 
@@ -719,7 +749,12 @@ impl PaddleKeys {
         mut letter: impl FnMut(char, Option<MonoMs>) + 'static,
     ) {
         let letter = use_callback(move |(ch, at): BoxLetter| letter(ch, at));
-        self.use_lent(open, letter, None);
+        self.use_lent(AnswerBox {
+            open,
+            letter,
+            space: None,
+            sent: None,
+        });
     }
 
     /// The same for a screen of fields, the run's Call and Exchange, where a
@@ -733,19 +768,53 @@ impl PaddleKeys {
     ) {
         let letter = use_callback(move |(ch, at): BoxLetter| letter(ch, at));
         let space = use_callback(move |()| space());
-        self.use_lent(open, letter, Some(space));
+        self.use_lent(AnswerBox {
+            open,
+            letter,
+            space: Some(space),
+            sent: None,
+        });
+    }
+
+    /// Key for the sending practice, for as long as the calling component is
+    /// mounted, and only while `open`: `sent` hears each letter as it ends,
+    /// whether or not it spells a character, and the elements of the letter
+    /// under way are shown ([`PaddleKeys::elements`]).
+    pub fn use_sending(self, open: bool, sent: impl FnMut(LetterSent) + 'static) {
+        let sent = use_callback(sent);
+        // There is no box to put a character in.
+        let letter = use_callback(|_: BoxLetter| {});
+        self.use_lent(AnswerBox {
+            open,
+            letter,
+            space: None,
+            sent: Some(sent),
+        });
+    }
+
+    /// The elements of the letter being keyed on the sending practice, or of
+    /// the last one keyed there, until they are cleared.
+    pub fn elements(self) -> ReadSignal<Elements> {
+        self.elements.into()
+    }
+
+    /// Show nothing keyed yet, for a character asked for next.
+    pub fn clear_elements(self) {
+        self.show_elements(Elements::default());
+    }
+
+    fn show_elements(self, shown: Elements) {
+        let mut elements = self.elements;
+        if *elements.peek() != shown {
+            elements.set(shown);
+        }
     }
 
     /// Lend the keyer the calling screen's box, while it is mounted.
-    fn use_lent(self, open: bool, letter: Callback<BoxLetter>, space: Option<Callback>) {
+    fn use_lent(self, lent: AnswerBox) {
+        let AnswerBox { open, letter, .. } = lent;
         let mut answer = self.answer;
-        use_hook(move || {
-            answer.set(Some(AnswerBox {
-                open,
-                letter,
-                space,
-            }));
-        });
+        use_hook(move || answer.set(Some(lent)));
         // Whether it is taking letters now, said into the box itself rather
         // than a value of this screen's: the keyer reads it from its own
         // timer, and from the shell, neither of which is under this screen.
@@ -805,6 +874,22 @@ impl PaddleKeys {
         }
         if let Some(keyed) = out.letter {
             self.deliver(keyed);
+        }
+        let sending = self.answer.peek().and_then(|answer| answer.sent);
+        if let Some(sent) = sending {
+            if let Some(letter) = out.sent {
+                sent.call(letter);
+            }
+            // Those of a letter just ended stay up beside what it read as.
+            let pattern = self.keyer.peek().pattern().to_string();
+            if !pattern.is_empty() {
+                let ended = false;
+                self.show_elements(Elements { pattern, ended });
+            } else if out.sent.is_some() {
+                let pattern = self.elements.peek().pattern.clone();
+                let ended = true;
+                self.show_elements(Elements { pattern, ended });
+            }
         }
         if out.space {
             self.deliver_space();
@@ -1267,10 +1352,20 @@ pub fn PaddlePad(mode: KeyerMode) -> Element {
                 aria_live: "polite",
                 "{shown}"
             }
-            if let Some(error) = keys.sidetone_error.read().as_deref() {
-                p { class: "muted", style: "margin: 0; font-size: 0.8rem; color: var(--warn);",
-                    "No sidetone: {error}"
-                }
+            NoSidetone {}
+        }
+    }
+}
+
+/// Why keying makes no sound, when it cannot.
+#[component]
+pub fn NoSidetone() -> Element {
+    let keys = use_context::<PaddleKeys>();
+    let error = keys.sidetone_error.read();
+    rsx! {
+        if let Some(error) = error.as_deref() {
+            p { class: "muted", style: "margin: 0; font-size: 0.8rem; color: var(--warn);",
+                "No sidetone: {error}"
             }
         }
     }

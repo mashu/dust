@@ -311,19 +311,25 @@ html {
   padding: 0 1.5rem;
 }
 .boot-screen .boot-mark {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3125rem;
   width: 3rem;
   height: 3rem;
   border-radius: 16px;
   background: linear-gradient(150deg, var(--navy-2), var(--navy));
   color: var(--copper-lift);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.04em;
   box-shadow: 0 18px 40px rgba(27, 36, 54, 0.22);
 }
+.boot-screen .boot-mark::before, .boot-screen .boot-mark::after {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 1.5px;
+  background: currentColor;
+}
+.boot-screen .boot-mark::after { width: 0.9375rem; }
 .boot-screen .boot-name {
   font-family: "Fraunces", Georgia, serif;
   font-size: 1.05rem;
@@ -432,20 +438,28 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 0.6rem; }
+/* The dit and the dah are drawn rather than typed: typed, they sat where the
+   font that came had them, off the middle in most. Whole pixels a side. */
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
   width: 2rem;
   height: 2rem;
   border-radius: 10px;
   background: linear-gradient(150deg, var(--navy-2), var(--navy));
   color: var(--copper-lift);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 0.9rem;
-  font-weight: 700;
-  letter-spacing: -0.04em;
   box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
+.brand-mark::before, .brand-mark::after {
+  content: "";
+  width: 0.25rem;
+  height: 0.25rem;
+  border-radius: 1px;
+  background: currentColor;
+}
+.brand-mark::after { width: 0.625rem; }
 .brand-name {
   margin: 0;
   font-family: Fraunces, Georgia, serif;
@@ -493,9 +507,13 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   bottom: calc(0.75rem + env(safe-area-inset-bottom));
   z-index: 30;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
   pointer-events: none;
 }
+/* The way back to the screen this one was opened from for a look. */
+.btn.way-back { padding-inline: 1rem 1.2rem; pointer-events: auto; border-radius: var(--pill); box-shadow: var(--shadow-lg); }
 .bottom-nav {
   pointer-events: auto;
   width: min(560px, calc(100% - 1.5rem));
@@ -939,12 +957,14 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 /* The experience card is its head and nothing more. */
 .experience .card-head { margin-bottom: 0; }
 
+/* As round as one row of it is, however many it wraps to: rounder, the
+   choice in a corner stuck out past it. */
 .segmented {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
-  border-radius: var(--pill);
+  border-radius: 23px;
   background: var(--surface-sunken);
   border: 1px solid var(--line);
 }
@@ -1020,7 +1040,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
 
-/* Stepper number input */
+/* Stepper number input. Its ends are as round as it is, or their corners
+   show outside its own. */
 .stepper {
   display: flex;
   align-items: stretch;
@@ -1029,6 +1050,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   background: var(--surface-inset);
   transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
+.stepper > :first-child { border-radius: calc(var(--r-sm) - 1px) 0 0 calc(var(--r-sm) - 1px); }
+.stepper > :last-child { border-radius: 0 calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0; }
 .stepper:focus-within { border-color: var(--copper); box-shadow: 0 0 0 3px var(--copper-soft); }
 .stepper input {
   flex: 1;
@@ -1112,6 +1135,7 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
    wide as the card, as tall as a finger, that names them and says how they
    are set. What it opens is set in a little, under it. */
 .options-fold {
+  scroll-margin-top: 0.75rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2325,7 +2349,10 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   overflow-x: auto;
   padding: 0.2rem 0.15rem 0.5rem;
   -webkit-overflow-scrolling: touch;
+  /* Where a scrollbar takes room of its own, on Linux and Windows, it is the
+     page's: no white track across it. */
   scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 .letter-chip {
   flex: 0 0 auto;
@@ -2349,6 +2376,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   border-color: transparent;
   box-shadow: var(--shadow-accent);
 }
+/* A word among the characters. */
+.letter-chip.word-chip { padding: 0 0.9rem; font-family: inherit; font-size: 0.92rem; }
 .listen-stage {
   text-align: center;
   padding: 1.6rem 1rem 1.4rem;
@@ -2442,6 +2471,9 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   border: 1px solid var(--line);
   background: var(--surface-sunken);
 }
+/* How a MIDI paddle stands, under its switch, and what to do about it. */
+.midi-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.85rem; padding-bottom: 0.35rem; }
+.midi-line .hint { flex: 1 1 12rem; }
 .paddle-practice:focus {
   outline: 2px solid var(--copper);
   outline-offset: 1px;
@@ -2961,6 +2993,7 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   pointer-events: none;
 }
 .toast-dock.has-nav { bottom: calc(6rem + env(safe-area-inset-bottom)); }
+.toast-dock.has-way-back { bottom: calc(9rem + env(safe-area-inset-bottom)); }
 .toast {
   pointer-events: auto;
   background: var(--navy);
@@ -3131,6 +3164,34 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 }
 .lesson-key:active { background: var(--copper-soft); border-color: var(--copper); }
 .lesson-key:disabled { opacity: 0.45; box-shadow: none; }
+/* What is keyed, under what is asked for: its place kept from the start, so
+   nothing moves as the first element comes, and room for more elements than
+   any character has. */
+.sending-stage { min-height: 16.4rem; }
+.sending-keyed { width: 100%; }
+.sending-keyed .listen-morse { flex-wrap: wrap; margin: 0.9rem 0 0; min-height: 10px; }
+.sending-keyed .listen-morse i { background: var(--ink-dim); }
+.sending-keyed.good .listen-morse i { background: var(--good); }
+.sending-keyed.bad .listen-morse i { background: var(--bad); }
+/* A group in one line on a phone, up to nine long, and in two beyond. */
+.sending-stage .listen-glyph.sending-group { font-size: clamp(2.1rem, 13vw, 4rem); line-height: 1.22; letter-spacing: 0.06em; overflow-wrap: anywhere; }
+/* Each letter over what was keyed for it. */
+.sending-letter { display: inline-flex; flex-direction: column; align-items: center; }
+.sending-letter b { font-weight: inherit; }
+.sending-letter i { font-style: normal; font-size: 0.5em; line-height: 1.3; color: var(--ink-soft); }
+.sending-letter.good b { color: var(--good); }
+.sending-letter.bad b, .sending-letter.bad i { color: var(--bad); }
+/* What is being keyed is in the place of how one gone wrong is sent, so
+   nothing moves as that shows. */
+.sending-stage > .sending-group ~ .sending-keyed .listen-morse { margin: 0.9rem 0 0.7rem; min-height: 14px; }
+.sending-stage .lesson-sounds { min-height: 1.5em; }
+/* Side by side where both fit. */
+.key-pace { display: flex; flex-wrap: wrap; gap: 0.7rem 1.2rem; }
+.key-pace .field { flex: 0 1 260px; min-width: min(100%, 200px); }
+/* Where the practice leads: how the paddles stand, and how it has gone. */
+.sending-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+.sending-ways > span { display: inline-flex; }
+.sending-ways .link-toggle { min-height: 38px; padding: 0.3rem 0.9rem; gap: 0.45rem; font-size: 0.8rem; color: var(--ink-soft); }
 .lesson-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .lesson-actions .btn { min-height: 48px; -webkit-tap-highlight-color: transparent; }
 /* Three ways on: in a row where they fit, and the last under the first two

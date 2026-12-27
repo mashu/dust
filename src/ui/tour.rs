@@ -509,7 +509,7 @@ fn way_to(screen: Screen, from: Screen) -> Option<String> {
         Screen::Stats => Some(control_id("nav", "stats")),
         Screen::Training if from == Screen::Home => Some(control_id("btn", "start training")),
         Screen::Training => way_to(Screen::Home, from),
-        Screen::Results | Screen::Listen | Screen::Lesson => None,
+        Screen::Results | Screen::Listen | Screen::Lesson | Screen::Sending => None,
     }
 }
 

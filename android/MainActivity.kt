@@ -22,6 +22,10 @@
 // Play services needs the dependency the Gradle hook adds
 // (scripts/android-gradle-hook.sh), and knows the app by its package and
 // signing key, tied to the project in Google's console (docs/sync.md).
+//
+// A paddle on a MIDI adapter is heard here as well (MidiEar, and
+// src/midi/android.rs), in the same way: the app asks over JNI, on a thread
+// of its own that waits for the next thing heard.
 
 package dev.dioxus.main
 
@@ -33,10 +37,17 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.midi.MidiDevice
+import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiManager
+import android.media.midi.MidiReceiver
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
@@ -53,6 +64,8 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 typealias BuildConfig = dev.dust.morse.BuildConfig
@@ -80,6 +93,10 @@ class MainActivity : WryActivity() {
         /// sheet, 0 for none: one at a time, as its answer comes back to it
         /// alone.
         @Volatile private var driveAsking = 0L
+
+        /// What listens to MIDI, each by its number, until the app stops it.
+        private val midiEars = ConcurrentHashMap<Long, MidiEar>()
+        private val midiAsked = AtomicLong()
     }
 
     private lateinit var driveConsent: ActivityResultLauncher<IntentSenderRequest>
@@ -137,6 +154,37 @@ class MainActivity : WryActivity() {
         } catch (e: Exception) {
             // Refused: nothing to do about it here.
         }
+    }
+
+    /// Listen to the MIDI devices plugged in, now and later: the number of
+    /// the listening, or 0 on a phone with no MIDI. Called, as the three
+    /// below are, from a thread of the app's own, over JNI
+    /// (src/midi/android.rs).
+    @Keep
+    fun dustMidiListen(): Long {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) return 0
+        // The application's, which outlives the activity.
+        val manager = applicationContext.getSystemService(Context.MIDI_SERVICE) as? MidiManager
+            ?: return 0
+        val id = midiAsked.incrementAndGet()
+        midiEars[id] = MidiEar(manager).apply { start() }
+        return id
+    }
+
+    /// The next thing heard, waited for up to `waitMs`: a number for the
+    /// port it came by and the bytes it sent, or nothing at all for the
+    /// devices having changed (dustMidiDevices). None if nothing came.
+    @Keep
+    fun dustMidiNext(id: Long, waitMs: Long): ByteArray? = midiEars[id]?.next(waitMs)
+
+    /// The devices as they stand, a line each: `heard <name>`, or `busy
+    /// <name>` for one that would not open.
+    @Keep
+    fun dustMidiDevices(id: Long): String = midiEars[id]?.devices ?: ""
+
+    @Keep
+    fun dustMidiStop(id: Long) {
+        midiEars.remove(id)?.stop()
     }
 
     /// Ask Play services for a token to Drive's app data folder, `asking`
@@ -213,6 +261,127 @@ class MainActivity : WryActivity() {
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
             WindowInsetsCompat.CONSUMED
         }
+    }
+}
+
+/// The MIDI devices plugged in, each opened and listened to until it is
+/// pulled out or this is stopped. What they send is kept in one queue, with
+/// the changes among them, for the app to take in the order it came.
+///
+/// Android has had this interface since version 6, before any the app runs
+/// on. Since 13 it would have the devices asked for another way, which older
+/// ones do not know; asked this way it still lists every one a paddle is.
+@Suppress("DEPRECATION")
+private class MidiEar(private val manager: MidiManager) {
+    private class Heard(val name: String) {
+        var device: MidiDevice? = null
+        var busy = false
+    }
+
+    /// How the devices stand (dustMidiDevices).
+    @Volatile var devices = ""
+        private set
+
+    private val queue = LinkedBlockingQueue<ByteArray>()
+
+    // The rest is the main thread's alone, where Android calls back.
+    private val main = Handler(Looper.getMainLooper())
+    private val known = LinkedHashMap<Int, Heard>()
+    private var ports = 0
+    private var stopped = false
+
+    private val changes = object : MidiManager.DeviceCallback() {
+        override fun onDeviceAdded(info: MidiDeviceInfo) = come(info)
+
+        override fun onDeviceRemoved(info: MidiDeviceInfo) {
+            val gone = known.remove(info.id) ?: return
+            close(gone.device)
+            tell()
+        }
+    }
+
+    fun next(waitMs: Long): ByteArray? = queue.poll(waitMs, TimeUnit.MILLISECONDS)
+
+    fun start() {
+        main.post {
+            // Told of changes first, so that none falls between: one both
+            // listed and told of is known by then.
+            manager.registerDeviceCallback(changes, main)
+            manager.devices.forEach { come(it) }
+            tell()
+        }
+    }
+
+    fun stop() {
+        main.post {
+            stopped = true
+            manager.unregisterDeviceCallback(changes)
+            known.values.forEach { close(it.device) }
+            known.clear()
+        }
+    }
+
+    /// Open a device that sends something, and listen to all it sends. One
+    /// that is another app, rather than a thing plugged in, is left alone:
+    /// opening it would start that app.
+    private fun come(info: MidiDeviceInfo) {
+        if (stopped || info.type == MidiDeviceInfo.TYPE_VIRTUAL) return
+        if (info.outputPortCount == 0 || known.containsKey(info.id)) return
+        val heard = Heard(nameOf(info))
+        known[info.id] = heard
+        try {
+            manager.openDevice(info, { device ->
+                if (stopped || known[info.id] !== heard) {
+                    close(device)
+                } else {
+                    heard.device = device
+                    heard.busy = !listenTo(device, info.outputPortCount)
+                    tell()
+                }
+            }, main)
+        } catch (e: Exception) {
+            heard.busy = true
+            tell()
+        }
+    }
+
+    /// Listen to every port `device` sends by: whether any would open.
+    private fun listenTo(device: MidiDevice?, sends: Int): Boolean {
+        val open = (0 until sends).mapNotNull { device?.openOutputPort(it) }
+        for (port in open) {
+            val number = (ports++).toByte()
+            port.connect(object : MidiReceiver() {
+                // On a thread of Android's own. The bytes are its again once
+                // this returns, and may hold several messages or part of one.
+                override fun onSend(bytes: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                    queue.add(byteArrayOf(number) + bytes.copyOfRange(offset, offset + count))
+                }
+            })
+        }
+        return open.isNotEmpty()
+    }
+
+    /// Closed, its ports close with it.
+    private fun close(device: MidiDevice?) {
+        try {
+            device?.close()
+        } catch (e: Exception) {
+            // Pulled out already.
+        }
+    }
+
+    /// Have the app look at the devices, as they stand now: those still
+    /// being opened are told of once they are.
+    private fun tell() {
+        devices = known.values
+            .filter { it.device != null || it.busy }
+            .joinToString("\n") { (if (it.busy) "busy " else "heard ") + it.name }
+        queue.add(ByteArray(0))
+    }
+
+    private fun nameOf(info: MidiDeviceInfo): String {
+        val name = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME)
+        return name?.replace('\n', ' ')?.trim().orEmpty().ifEmpty { "MIDI device" }
     }
 }
 
