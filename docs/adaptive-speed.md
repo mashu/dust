@@ -266,7 +266,7 @@ themselves (`auto_level.rs`, `newcomer.rs`):
   steering, only the groups sent at the bottom of the range, where the speed
   can go no lower. Above it adaptive speed holds the share at its aim, 94% at
   Balanced, by design, so there is nothing to ask.
-- **Does the newest keep up?** Over its latest 10 tries or more it is copied
+- **Does the newest keep up?** Over its latest 12 tries or more it is copied
   within 10 points of the others, counted in the same sessions, so at the
   same speeds. Whatever makes a session hard, a fast draw or a band full of
   noise, makes it hard for all of them alike, and leaves the gap between them
@@ -274,7 +274,7 @@ themselves (`auto_level.rs`, `newcomer.rs`):
 
 A session that says yes to both counts towards the next character. It counts
 towards setting the newest aside only where that is still more than 25 points
-behind the others after 80 tries, or where the characters before it are
+behind the others after 160 tries, or where the characters before it are
 themselves more than 20 points short of the threshold, as at a level set too
 high by hand. Anything between counts neither way: a new character is missed
 at first, by everyone, and a bad evening is no reason to take one away.
@@ -328,82 +328,96 @@ session to the threshold whole.
 | Learner | Adapting | Judged | Level after 12 sessions | after 36 | Mean level |
 | --- | --- | --- | --- | --- | --- |
 | improving | neither | before | 10 12 14 · 10 12 14 · 10 12 14 | 17 20 26 · 17 20 26 · 17 20 26 | 14.6 |
-| | | now | 13 12 13 · 13 12 13 · 13 12 13 | 18 16 18 · 18 16 18 · 18 16 18 | 13.6 |
+| | | now | 13 11 13 · 13 11 13 · 13 11 13 | 17 16 18 · 17 16 18 · 17 16 18 | 13.4 |
 | | group size | before | 6 6 5 · 1 1 1 · 1 1 1 | 4 1 2 · 1 1 1 · 1 1 1 | 2.8 |
-| | | now | 13 12 12 · 14 13 13 · 14 14 14 | 19 20 19 · 22 22 20 · 21 22 21 | 15.3 |
+| | | now | 13 12 12 · 14 13 13 · 14 14 13 | 19 19 18 · 20 21 20 · 21 21 20 | 14.9 |
 | | speed | before | 13 11 9 · 11 9 9 · 8 8 9 | 25 18 16 · 21 16 16 · 17 14 16 | 11.9 |
-| | | now | 11 12 12 · 11 12 12 · 11 12 12 | 18 18 18 · 18 18 18 · 18 17 18 | 13.6 |
+| | | now | 11 12 12 · 11 12 12 · 11 12 12 | 16 16 16 · 17 17 17 · 16 16 17 | 13.1 |
 | | both | before | 4 2 5 · 1 5 1 · 1 1 1 | 3 1 1 · 1 1 1 · 1 1 1 | 2.7 |
-| | | now | 13 13 12 · 14 13 13 · 13 13 13 | 19 19 18 · 21 20 19 · 20 19 20 | 14.6 |
+| | | now | 12 13 12 · 13 13 13 · 13 13 13 | 18 18 18 · 19 20 18 · 20 20 19 | 14.2 |
 | | neither, speeds drawn | before | 7 7 7 · 7 7 7 · 7 7 7 | 19 13 13 · 19 13 13 · 19 13 13 | 9.7 |
-| | | now | 12 12 11 · 12 12 11 · 12 12 11 | 17 17 16 · 17 17 16 · 17 17 16 | 13.0 |
+| | | now | 12 12 11 · 12 12 11 · 12 12 11 | 17 16 16 · 17 16 16 · 17 16 16 | 13.0 |
 | stable | neither | before | 10 11 10 · 10 11 10 · 10 11 10 | 10 11 9 · 10 11 9 · 10 11 9 | 9.8 |
-| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 10 11 · 11 10 11 · 11 10 11 | 10.7 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 11 · 11 11 11 · 11 11 11 | 10.7 |
 | | group size | before | 3 9 9 · 1 1 1 · 1 1 1 | 1 6 2 · 2 1 1 · 1 1 1 | 3.5 |
-| | | now | 11 11 11 · 10 10 10 · 10 10 11 | 11 11 10 · 11 10 11 · 10 11 10 | 10.7 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 10 · 11 11 11 · 11 11 11 | 10.8 |
 | | speed | before | 10 8 9 · 9 8 9 · 1 6 4 | 11 10 8 · 9 8 7 · 1 2 1 | 6.8 |
-| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 10 · 11 11 10 · 11 11 11 | 10.7 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 11 · 11 11 11 · 11 11 11 | 10.8 |
 | | both | before | 6 5 3 · 2 5 1 · 1 1 1 | 1 1 1 · 1 1 1 · 1 1 1 | 2.7 |
-| | | now | 11 11 11 · 11 11 11 · 10 11 10 | 10 11 10 · 11 11 11 · 11 11 11 | 10.7 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 11 · 11 11 11 · 11 10 11 | 10.8 |
 | | neither, speeds drawn | before | 1 1 1 · 1 1 1 · 1 1 1 | 1 1 1 · 1 1 1 · 1 1 1 | 2.4 |
-| | | now | 11 11 10 · 11 11 10 · 11 11 10 | 10 11 11 · 10 11 11 · 10 11 11 | 10.6 |
+| | | now | 11 11 10 · 11 11 10 · 11 11 10 | 11 10 10 · 11 10 10 · 11 10 10 | 10.7 |
 | struggling | neither | before | 6 7 7 · 6 7 7 · 6 7 7 | 6 6 5 · 6 6 5 · 6 6 5 | 6.0 |
-| | | now | 7 8 8 · 7 8 8 · 7 8 8 | 7 7 6 · 7 7 6 · 7 7 6 | 7.4 |
+| | | now | 8 8 8 · 8 8 8 · 8 8 8 | 6 7 7 · 6 7 7 · 6 7 7 | 7.8 |
 | | group size | before | 6 5 6 · 2 3 5 · 2 3 1 | 1 5 1 · 1 1 1 · 1 1 1 | 3.4 |
-| | | now | 7 8 7 · 7 8 8 · 7 8 7 | 7 6 7 · 7 6 6 · 6 7 7 | 7.2 |
+| | | now | 8 8 7 · 8 8 8 · 7 8 8 | 7 6 7 · 7 6 7 · 7 7 6 | 7.5 |
 | | speed | before | 7 5 5 · 7 5 5 · 7 5 5 | 7 7 4 · 7 6 4 · 5 2 2 | 5.4 |
-| | | now | 7 7 7 · 7 7 7 · 7 7 7 | 7 7 7 · 7 7 7 · 7 7 7 | 7.2 |
+| | | now | 8 7 8 · 8 7 8 · 8 7 8 | 7 7 7 · 7 7 7 · 7 7 7 | 7.4 |
 | | both | before | 5 4 3 · 3 4 4 · 1 1 1 | 2 4 3 · 1 1 1 · 1 1 1 | 2.9 |
-| | | now | 7 7 7 · 7 7 7 · 7 7 7 | 7 6 7 · 7 6 7 · 7 6 6 | 7.1 |
+| | | now | 7 7 7 · 7 7 7 · 8 7 7 | 7 7 7 · 7 7 7 · 7 7 7 | 7.3 |
 | | neither, speeds drawn | before | 1 1 1 · 1 1 1 · 1 1 1 | 1 1 1 · 1 1 1 · 1 1 1 | 2.1 |
-| | | now | 7 7 7 · 7 7 7 · 7 7 7 | 7 7 7 · 7 7 7 · 7 7 7 | 7.0 |
+| | | now | 7 7 7 · 7 7 7 · 7 7 7 | 7 7 7 · 7 7 7 · 7 7 7 | 7.1 |
 | slow | neither | before | 9 9 9 · 9 9 9 · 9 9 9 | 6 11 4 · 6 11 4 · 6 11 4 | 7.8 |
-| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 10 11 · 11 10 11 · 11 10 11 | 10.6 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 11 · 11 11 11 · 11 11 11 | 10.7 |
 | | group size | before | 1 3 3 · 1 2 2 · 1 1 1 | 1 3 1 · 1 1 1 · 1 1 1 | 2.5 |
-| | | now | 11 11 11 · 10 11 11 · 10 10 11 | 11 11 10 · 11 11 11 · 11 11 11 | 10.7 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 11 · 11 11 11 · 10 10 10 | 10.8 |
 | | speed | before | 6 6 9 · 4 6 9 · 1 4 5 | 2 2 1 · 1 2 1 · 1 2 1 | 4.3 |
-| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 10 · 11 11 10 · 11 11 10 | 10.6 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 11 · 11 11 11 · 11 11 11 | 10.7 |
 | | both | before | 1 2 3 · 1 1 2 · 1 1 1 | 1 2 1 · 1 1 1 · 1 1 1 | 2.3 |
-| | | now | 11 11 11 · 11 11 11 · 10 10 11 | 10 11 10 · 11 10 10 · 11 11 10 | 10.7 |
+| | | now | 11 11 11 · 11 11 11 · 11 11 11 | 11 11 11 · 11 11 11 · 11 11 11 | 10.8 |
 | | neither, speeds drawn | before | 1 1 1 · 1 1 1 · 1 1 1 | 1 1 1 · 1 1 1 · 1 1 1 | 2.0 |
-| | | now | 10 11 9 · 10 11 9 · 10 11 9 | 8 11 9 · 8 11 9 · 8 11 9 | 9.4 |
+| | | now | 10 10 9 · 10 10 9 · 10 10 9 | 9 11 9 · 9 11 9 · 9 11 9 | 9.6 |
 | fast | neither | before | 12 12 14 · 12 12 14 · 12 12 14 | 19 20 26 · 19 20 26 · 19 20 26 | 15.2 |
-| | | now | 13 12 13 · 13 12 13 · 13 12 13 | 18 17 18 · 18 17 18 · 18 17 18 | 13.6 |
+| | | now | 12 11 13 · 12 11 13 · 12 11 13 | 17 16 18 · 17 16 18 · 17 16 18 | 13.4 |
 | | group size | before | 7 6 5 · 1 1 1 · 1 1 1 | 5 1 1 · 2 1 1 · 1 1 1 | 3.1 |
-| | | now | 14 13 14 · 15 14 14 · 14 14 14 | 21 20 20 · 23 22 21 · 22 22 22 | 15.9 |
+| | | now | 13 13 13 · 14 14 14 · 14 13 14 | 19 19 20 · 21 20 20 · 21 21 21 | 15.3 |
 | | speed | before | 13 12 11 · 13 11 9 · 11 11 9 | 23 19 16 · 18 15 11 · 17 15 11 | 12.9 |
-| | | now | 11 13 12 · 11 12 12 · 11 12 12 | 18 18 17 · 16 16 16 · 16 16 16 | 13.3 |
+| | | now | 11 12 12 · 11 12 12 · 11 12 12 | 17 17 17 · 16 16 16 · 16 16 16 | 13.1 |
 | | both | before | 5 7 7 · 1 1 1 · 1 1 1 | 2 1 5 · 1 2 1 · 1 1 1 | 3.2 |
-| | | now | 13 13 12 · 13 13 13 · 13 13 13 | 18 18 17 · 18 17 19 · 19 19 19 | 14.3 |
+| | | now | 13 13 12 · 13 13 13 · 13 13 13 | 17 17 17 · 18 18 18 · 18 19 18 | 14.1 |
 | | neither, speeds drawn | before | 16 12 12 · 16 12 12 · 16 12 12 | 24 16 18 · 24 16 18 · 24 16 18 | 14.8 |
-| | | now | 13 13 12 · 13 13 12 · 13 13 12 | 18 19 17 · 18 19 17 · 18 19 17 | 14.0 |
+| | | now | 13 12 12 · 13 12 12 · 13 12 12 | 18 17 16 · 18 17 16 · 18 17 16 | 13.5 |
 | beginner | neither | before | 2 1 3 · 2 1 3 · 2 1 3 | 5 7 6 · 5 7 6 · 5 7 6 | 3.3 |
-| | | now | 5 4 4 · 5 4 4 · 5 4 4 | 9 9 10 · 9 9 10 · 9 9 10 | 5.6 |
+| | | now | 4 4 4 · 4 4 4 · 4 4 4 | 9 9 9 · 9 9 9 · 9 9 9 | 5.4 |
 | | group size | before | 1 2 3 · 1 1 1 · 1 1 1 | 2 1 1 · 2 1 1 · 1 1 1 | 1.2 |
-| | | now | 5 4 4 · 5 5 5 · 5 5 5 | 10 10 9 · 12 12 12 · 13 12 12 | 6.5 |
+| | | now | 5 4 4 · 5 5 5 · 5 5 5 | 10 9 8 · 12 12 12 · 12 12 12 | 6.5 |
 | | speed | before | 2 1 1 · 1 1 1 · 1 1 1 | 6 4 2 · 5 4 2 · 1 2 1 | 1.9 |
-| | | now | 3 4 4 · 4 4 5 · 4 4 4 | 9 10 9 · 9 10 9 · 9 9 10 | 5.5 |
+| | | now | 4 4 4 · 3 4 5 · 3 4 4 | 9 10 9 · 9 10 9 · 9 9 10 | 5.5 |
 | | both | before | 1 1 1 · 2 1 1 · 1 1 1 | 3 1 2 · 1 1 1 · 1 1 1 | 1.2 |
-| | | now | 5 4 4 · 4 5 5 · 5 5 5 | 9 9 9 · 10 11 11 · 11 12 10 | 6.2 |
+| | | now | 5 4 4 · 4 5 5 · 5 5 5 | 9 10 9 · 9 11 11 · 11 11 10 | 6.1 |
 | | neither, speeds drawn | before | 1 1 1 · 1 1 1 · 1 1 1 | 1 1 1 · 1 1 1 · 1 1 1 | 1.0 |
-| | | now | 4 4 3 · 4 4 3 · 4 4 3 | 7 8 7 · 7 8 7 · 7 8 7 | 4.4 |
+| | | now | 4 4 3 · 4 4 3 · 4 4 3 | 7 7 7 · 7 7 7 · 7 7 7 | 4.3 |
 
 Judged now, a learner's level follows what they know, however the speed and
 the length are set. The stable and the slow learner end at the eleven
 characters they can learn or one more, but for the slow one with speeds
-drawn, which ends one or two under in two runs of three. The struggling one
+drawn, which ends one under in two runs of three. The struggling one
 goes down to the seven it knows, or eight. The beginner ends at levels 7 to
-13, where before it ended at 1 to 7.
+12, where before it ended at 1 to 7.
 
 It costs the quickest learners something. At a fixed speed the improving and
-the fast one end at level 16 to 18 where they ended at 17 to 26: ten tries of
+the fast one end at level 16 to 18 where they ended at 17 to 26: twelve tries of
 each new character, and those copied as well as the rest, take longer than two
 sessions over the threshold did.
 
-The figures of the rule, 10 tries, 10 points, 80 tries and 25 points, were set
-on the same learners and on ones who guess: with fewer tries a character was
-followed or set aside by luck, and with more a learner past twenty letters,
-who hears each of them seldom, waited for no gain.
+The figures of the rule, 12 tries, 10 points, 160 tries and 25 points, were
+set on the same learners and on others: ones who guess, forget overnight, have
+uneven days, learn slowly or all at once, or mix the new character up with one
+they know. They were 10 and 80 tries at first. At 80, those learners had 0.8
+characters each set aside over 60 sessions that they could have learned; at
+160 it is 0.1, with as many characters known at the end. The longer try alone
+let characters be followed too soon a little more often, which twelve tries
+instead of ten puts back. It has a price: the quickest learners above end
+about two thirds of a level lower after 36 sessions than with 10 and 80, a slow
+one more often gets the next character early, and a character that cannot be
+learned stays longer before it is set aside.
+
+Rules of probability were tried on the same learners, bringing in the next
+character once the newest was likely enough to keep up, and were not clearly
+better. One that followed each character along a learning curve was early less
+often, but held a learner for whom a character comes all at once about one
+character back. One that counted recent tries for more did as well as this
+rule only by moving on at one chance in four, which is hard to tell a learner.
 
 Reproduce with `cargo test -p cw-core --release auto_level_simulation --
 --ignored --nocapture`.

@@ -15,19 +15,19 @@
 //! behind ([`FAR_BEHIND`]).
 //!
 //! The figures were set with simulated learners (`learner_sim` holds
-//! the ones the tests keep): with fewer tries characters were followed
-//! or set aside by luck, and with more a learner past twenty letters, who
-//! hears each of them seldom, waited for no gain.
+//! the ones the tests keep, and `docs/adaptive-speed.md` what was found).
+//! With fewer tries characters were followed by luck, and with a fair try
+//! half as long some were set aside that the learner would have learned.
 
 use crate::session::SessionResult;
 use crate::settings::{CharSetMode, LevelAxis, MixedAutoLevelAxis, TrainingSettings, unlocked};
 
 /// How many of its latest tries the newest character is judged by.
-pub const ENOUGH_TRIES: u32 = 10;
+pub const ENOUGH_TRIES: u32 = 12;
 /// How far short of the others, as a share, still counts as keeping up.
 pub const KEEPS_UP_WITHIN: f64 = 0.10;
 /// How many tries a character gets before it can be set aside.
-pub const FAIR_TRY: u32 = 80;
+pub const FAIR_TRY: u32 = 160;
 /// How far short of the others a character is after a fair try to be set
 /// aside.
 pub const FAR_BEHIND: f64 = 0.25;
@@ -230,12 +230,12 @@ mod tests {
         assert_eq!((one.others_tries, one.others_right), (4, 3));
         assert_eq!(one.standing(), Standing::New, "four tries say little");
 
-        let clean = session(&settings, &[("UUUUUKM", "UUUUUKM"); 2]);
+        let clean = session(&settings, &[("UUUUUUKM", "UUUUUUKM"); 2]);
         let sessions = [half, clean];
         let two = newest(&sessions, &settings);
-        // The latest ten tries are the last session's alone; every try is
+        // The latest twelve tries are the last session's alone; every try is
         // counted towards the fair one.
-        assert_eq!((two.tries, two.right, two.heard), (10, 10, 14));
+        assert_eq!((two.tries, two.right, two.heard), (12, 12, 16));
         assert_eq!(two.standing(), Standing::KeepsUp);
     }
 
