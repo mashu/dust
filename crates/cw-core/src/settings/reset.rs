@@ -109,6 +109,7 @@ impl TrainingSettings {
                 self.playback.midi_notes = p.midi_notes;
                 self.playback.keyer_mode = p.keyer_mode;
                 self.playback.keyer_wpm = p.keyer_wpm;
+                self.playback.sending_pause_sec = p.sending_pause_sec;
                 self.contest.contest_minutes = from.contest.contest_minutes;
                 self.contest.contest_show_copy = from.contest.contest_show_copy;
             }

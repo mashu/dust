@@ -12,8 +12,8 @@
 use std::rc::Rc;
 
 use cw_core::{
-    KeyedLetter, Keyer, KeyerMode, KeyerOutput, MonoMs, Paddle, ToneEdge, TrainingSettings,
-    paddle_from_bracket,
+    KeyedLetter, Keyer, KeyerMode, KeyerOutput, LetterSent, MonoMs, Paddle, ToneEdge,
+    TrainingSettings, paddle_from_bracket,
 };
 use dioxus::prelude::*;
 
@@ -390,9 +390,9 @@ struct AnswerBox {
     open: bool,
     letter: Callback<BoxLetter>,
     space: Option<Callback>,
-    /// For the sending practice, which shows what is keyed: a letter ended
-    /// that spells no character. A box to type in has no use for one.
-    unread: Option<Callback>,
+    /// For the sending practice, which shows what is keyed: each letter as
+    /// it ends, one that spells no character among them.
+    sent: Option<Callback<LetterSent>>,
 }
 
 /// What is keyed of a letter, for the sending practice to show.
@@ -402,6 +402,13 @@ pub struct Elements {
     pub pattern: String,
     /// Whether the letter has ended, rather than being under way.
     pub ended: bool,
+}
+
+impl Elements {
+    /// Whether a letter is being keyed now.
+    pub fn under_way(&self) -> bool {
+        !self.ended && !self.pattern.is_empty()
+    }
 }
 
 /// A letter for a box, and when it was keyed: the first contact of its
@@ -746,7 +753,7 @@ impl PaddleKeys {
             open,
             letter,
             space: None,
-            unread: None,
+            sent: None,
         });
     }
 
@@ -765,23 +772,23 @@ impl PaddleKeys {
             open,
             letter,
             space: Some(space),
-            unread: None,
+            sent: None,
         });
     }
 
     /// Key for the sending practice, for as long as the calling component is
-    /// mounted, and only while `open`: `keyed` hears each letter as it ends,
-    /// or none for one that spells no character, and the elements of the
-    /// letter under way are shown ([`PaddleKeys::elements`]).
-    pub fn use_sending(self, open: bool, keyed: impl FnMut(Option<char>) + 'static) {
-        let keyed = use_callback(keyed);
-        let letter = use_callback(move |(ch, _): BoxLetter| keyed.call(Some(ch)));
-        let unread = use_callback(move |()| keyed.call(None));
+    /// mounted, and only while `open`: `sent` hears each letter as it ends,
+    /// whether or not it spells a character, and the elements of the letter
+    /// under way are shown ([`PaddleKeys::elements`]).
+    pub fn use_sending(self, open: bool, sent: impl FnMut(LetterSent) + 'static) {
+        let sent = use_callback(sent);
+        // There is no box to put a character in.
+        let letter = use_callback(|_: BoxLetter| {});
         self.use_lent(AnswerBox {
             open,
             letter,
             space: None,
-            unread: Some(unread),
+            sent: Some(sent),
         });
     }
 
@@ -868,17 +875,17 @@ impl PaddleKeys {
         if let Some(keyed) = out.letter {
             self.deliver(keyed);
         }
-        let sending = self.answer.peek().and_then(|answer| answer.unread);
-        if let Some(unread) = sending {
-            if out.unread {
-                unread.call(());
+        let sending = self.answer.peek().and_then(|answer| answer.sent);
+        if let Some(sent) = sending {
+            if let Some(letter) = out.sent {
+                sent.call(letter);
             }
             // Those of a letter just ended stay up beside what it read as.
             let pattern = self.keyer.peek().pattern().to_string();
             if !pattern.is_empty() {
                 let ended = false;
                 self.show_elements(Elements { pattern, ended });
-            } else if out.letter.is_some() || out.unread {
+            } else if out.sent.is_some() {
                 let pattern = self.elements.peek().pattern.clone();
                 let ended = true;
                 self.show_elements(Elements { pattern, ended });

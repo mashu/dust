@@ -1020,7 +1020,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
 
-/* Stepper number input */
+/* Stepper number input. Its ends are as round as it is, or their corners
+   show outside its own. */
 .stepper {
   display: flex;
   align-items: stretch;
@@ -1029,6 +1030,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   background: var(--surface-inset);
   transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
+.stepper > :first-child { border-radius: calc(var(--r-sm) - 1px) 0 0 calc(var(--r-sm) - 1px); }
+.stepper > :last-child { border-radius: 0 calc(var(--r-sm) - 1px) calc(var(--r-sm) - 1px) 0; }
 .stepper:focus-within { border-color: var(--copper); box-shadow: 0 0 0 3px var(--copper-soft); }
 .stepper input {
   flex: 1;
@@ -3145,6 +3148,15 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 .sending-keyed .listen-morse i { background: var(--ink-dim); }
 .sending-keyed.good .listen-morse i { background: var(--good); }
 .sending-keyed.bad .listen-morse i { background: var(--bad); }
+/* A group in one line on a phone, up to nine long, and in two beyond. */
+.sending-stage .listen-glyph.sending-group { font-size: clamp(2.1rem, 13vw, 4rem); line-height: 1.22; letter-spacing: 0.06em; overflow-wrap: anywhere; }
+.sending-group .good { color: var(--good); }
+.sending-group .bad { color: var(--bad); }
+/* Kept for how one that goes wrong is sent, so nothing moves as it does. */
+.sending-stage .lesson-sounds { min-height: 1.5em; }
+/* Side by side where both fit. */
+.sending-pace { display: flex; flex-wrap: wrap; gap: 0.7rem 1.2rem; }
+.sending-pace .field { flex: 0 1 260px; min-width: min(100%, 200px); }
 .sending-key .switch-row { margin-top: 0.4rem; }
 .lesson-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .lesson-actions .btn { min-height: 48px; -webkit-tap-highlight-color: transparent; }

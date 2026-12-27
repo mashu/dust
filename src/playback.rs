@@ -171,12 +171,12 @@ pub fn start_stream(ctx: AppCtx) {
     });
 }
 
-/// The character the sending practice asks for, as the learner's own key
-/// would send it.
-pub fn start_sending_sample(ctx: AppCtx, ch: char) {
+/// What the sending practice asks for, as the learner's own key would send
+/// it.
+pub fn start_sending_sample(ctx: AppCtx, text: String) {
     let settings = sending_settings(&ctx.settings.peek()).clamp();
     start_preview_with(ctx, Preview::Letters, settings, |lease, settings| {
-        play_sample(lease, settings, ch.to_string())
+        play_sample(lease, settings, text)
     });
 }
 

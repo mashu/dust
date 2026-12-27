@@ -236,15 +236,8 @@ impl PaddleKeys {
     }
 }
 
-/// `names` as a sentence has them: "A", "A and B".
-fn listed(names: &[String]) -> String {
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => names.concat(),
-    }
-}
-
-/// How it stands, in a line under the switch.
+/// How it stands, in a line under the switch. The devices go unnamed: what
+/// one calls itself is its maker's name for it, and not what it is.
 fn midi_says(
     state: &MidiState,
     teaching: Option<Teaching>,
@@ -282,16 +275,22 @@ fn midi_says(
         says.push("No MIDI device found. Plug yours in and it is picked up.".to_string());
     }
     if !devices.heard.is_empty() {
-        says.push(format!("Listening to {}.", listed(&devices.heard)));
+        says.push(match devices.heard.len() {
+            1 => "MIDI device connected.".to_string(),
+            count => format!("{count} MIDI devices connected."),
+        });
         if let Some(MidiNotes { dit, dah }) = taught {
             says.push(format!("Note {dit} is the dit, {dah} the dah."));
         }
     }
     if !devices.busy.is_empty() {
-        let is = if devices.busy.len() == 1 { "is" } else { "are" };
+        let which = match (devices.heard.len(), devices.busy.len()) {
+            (0, 1) => "Your MIDI device is".to_string(),
+            (_, 1) => "Another is".to_string(),
+            (_, count) => format!("{count} are"),
+        };
         says.push(format!(
-            "{} {is} in use by another program: close it there, then turn this off and on.",
-            listed(&devices.busy)
+            "{which} in use by another program: close it there, then turn this off and on."
         ));
     }
     says.join(" ")
@@ -405,7 +404,7 @@ mod tests {
     fn a_midi_paddle_keys_the_keyer() {
         run(|| async {
             let mut ui = listening();
-            says(&ui, "Listening to Paddle.");
+            says(&ui, "MIDI device connected.");
             // A dah let go is T.
             down(&mut ui, DAH);
             ui.advance(40).await;
@@ -518,7 +517,10 @@ mod tests {
             says(&ui, "Now press your dah paddle.");
             down(&mut ui, 60);
             up(&mut ui, 60);
-            says(&ui, "Listening to Paddle. Note 62 is the dit, 60 the dah.");
+            says(
+                &ui,
+                "MIDI device connected. Note 62 is the dit, 60 the dah.",
+            );
             ui.advance(600).await;
             assert!(!heard(&ui, "E") && !heard(&ui, "T"), "{}", ui.html());
             down(&mut ui, 60);
@@ -543,7 +545,7 @@ mod tests {
             down(&mut ui, 62);
             up(&mut ui, 62);
             ui.click("btn-cancel-paddles");
-            says(&ui, "Listening to Paddle.");
+            says(&ui, "MIDI device connected.");
             assert_eq!(ui.stored_settings().await.playback.midi_notes, None);
         });
     }
@@ -602,7 +604,7 @@ mod tests {
             assert!(!ui.shows("btn-allow-midi"), "nothing to try again");
             fake::plug_in_busy("Paddle");
             ui.settle();
-            says(&ui, "Paddle is in use by another program");
+            says(&ui, "Your MIDI device is in use by another program");
         });
     }
 }
