@@ -710,7 +710,15 @@ pub fn character_diagnostics(sessions: &[SessionResult]) -> Vec<CharacterDiagnos
             }
         })
         .collect();
-    out.sort_by(|a, b| {
+    most_work_first(&mut out);
+    out
+}
+
+/// `letters` in the order to work on them: the weak, the building, those
+/// tried too few times to tell, and the mastered, the least often right
+/// first in each.
+pub(crate) fn most_work_first(letters: &mut [CharacterDiagnostic]) {
+    letters.sort_by(|a, b| {
         let rank = |s: MasteryStatus| match s {
             MasteryStatus::Weak => 0,
             MasteryStatus::Building => 1,
@@ -723,7 +731,6 @@ pub fn character_diagnostics(sessions: &[SessionResult]) -> Vec<CharacterDiagnos
                 .unwrap_or(std::cmp::Ordering::Equal),
         )
     });
-    out
 }
 
 /// A character's accuracy over its latest sessions that hold

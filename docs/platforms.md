@@ -875,6 +875,7 @@ it is closed. No test suspends a page.
 Updating the app does not clear any of it. The `localStorage` keys
 (`dust_settings`, `dust_auto_adjust_*`, `dust_theme`, `dust_tutorial_done`,
 `dust_told_of_paddle_keys`, `dust_asked_about_lock`, `dust_last_backup`,
+`dust_sending`,
 `dust_open_session_*`, `dust_history_stamp`, and the history older builds
 keep whole, `dust_sessions` and `dust_deleted`), the database `dust_history`
 and the file names are not versioned; the history says how it is kept, in

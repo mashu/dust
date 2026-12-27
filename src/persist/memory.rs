@@ -151,6 +151,8 @@ pub struct MemoryStore {
     held_back: Cell<bool>,
     /// What reads set aside, as they could not read it, not yet told of.
     pub set_aside: RefCell<Vec<SetAside>>,
+    /// How sending has gone, as it was last kept.
+    pub sending: RefCell<Option<String>>,
     last_backup: Cell<Option<u64>>,
     /// Every backup file handed over: its name and what it held.
     pub backup_files: RefCell<Vec<(String, String)>>,
@@ -483,6 +485,15 @@ impl Store for MemoryStore {
         for key in keys {
             counters.remove(key);
         }
+    }
+
+    fn load_sending(&self) -> Option<String> {
+        self.sending.borrow().clone()
+    }
+
+    fn save_sending(&self, record: &str) -> bool {
+        *self.sending.borrow_mut() = Some(record.to_string());
+        true
     }
 
     fn last_backup(&self) -> Option<u64> {

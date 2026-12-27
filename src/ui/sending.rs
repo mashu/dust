@@ -1,11 +1,13 @@
 //! The sending practice's screen, and the way in to it: a character or a
-//! group asked for at a time, and what was keyed shown under it. A character
+//! group asked for at a time, and what was keyed shown with it. A character
 //! is shown with how it is sent; a group is for the hand that knows, and
-//! shows it only of one that went wrong.
+//! shows it only of one that went wrong. How sending has gone is under it
+//! ([`progress`]).
 
 use cw_core::{
-    Asking, KeyerMode, SENDING_PAUSE_MAX_SEC, Sending, Sent, SplitMix64, WPM_MAX, WPM_MIN,
-    compute_char_pool, morse_for, sendable_characters,
+    Asking, Compared, KeyerMode, LEFT_OUT, SENDING_PAUSE_MAX_SEC, Sending, SendingRecord,
+    SplitMix64, UNREADABLE, WPM_MAX, WPM_MIN, Went, compute_char_pool, morse_for,
+    sendable_characters,
 };
 use dioxus::prelude::*;
 
@@ -19,6 +21,10 @@ use crate::ui::paddle::{Elements, MidiControls, NoSidetone, PaddleKeys, paddle_h
 use crate::ui::widgets::{
     CardHead, Icon, IconName, NumberField, Seg, control_id, html_bool, pretty_number,
 };
+
+mod progress;
+
+use progress::SendingProgress;
 
 /// The way in to the sending practice from another screen.
 #[component]
@@ -52,6 +58,27 @@ fn pool(ctx: AppCtx, every: bool) -> Vec<char> {
     }
 }
 
+/// How sending has gone, as this device keeps it.
+fn kept(ctx: AppCtx) -> SendingRecord {
+    let kept = ctx.app().store.load_sending();
+    kept.map_or_else(SendingRecord::default, |raw| SendingRecord::read(&raw))
+}
+
+/// Keep what `practice` has judged since it last was: added to what is kept
+/// now, which another window of the app may have added to since. Where
+/// nothing can be kept, the practice goes on by its own.
+fn keep(ctx: AppCtx, practice: &mut Sending) {
+    let fresh = practice.take_fresh();
+    if fresh.is_empty() {
+        return;
+    }
+    let mut record = kept(ctx);
+    record.add(&fresh);
+    if ctx.app().store.save_sending(&record.written()) {
+        practice.set_record(record);
+    }
+}
+
 #[component]
 pub fn SendingRoute() -> Element {
     let ctx = use_context::<AppCtx>();
@@ -65,10 +92,10 @@ pub fn SendingRoute() -> Element {
             let curriculum = &ctx.settings.peek().curriculum;
             (curriculum.min_group_size, curriculum.max_group_size)
         };
-        Sending::new(&pool(ctx, false), sizes, &mut *rng.write())
+        Sending::new(&pool(ctx, false), sizes, kept(ctx), &mut *rng.write())
     });
-    // Counts what was asked for, and what was sent right, so that the wait
-    // after one of those ends it and none since.
+    // Counts what was asked for, and each letter a wait follows, so that the
+    // wait ends what it was for and nothing since.
     let mut turn = use_hook(|| CopyValue::new(0_u32));
     let mut ask = move |change: &mut dyn FnMut(&mut Sending, &mut SplitMix64)| {
         *turn.write() += 1;
@@ -89,19 +116,36 @@ pub fn SendingRoute() -> Element {
         !practice.done() || matches!(practice.asking(), Asking::One(_))
     };
     keys.use_sending(open, move |sent| {
-        practice.write().keyed(sent);
-        if !practice.peek().done() {
-            return;
-        }
+        let playback = ctx.settings.peek().playback.clone();
+        let (done, wait) = {
+            let mut practice = practice.write();
+            practice.keyed(sent);
+            keep(ctx, &mut practice);
+            let pause = (playback.sending_pause_sec * 1_000.0) as u32;
+            let done = practice.done();
+            let over = practice.over_in_ms(playback.keyer_wpm);
+            (done, if done { Some(pause) } else { over })
+        };
         *turn.write() += 1;
+        let Some(wait) = wait else {
+            return;
+        };
         let now = *turn.peek();
-        let pause = ctx.settings.peek().playback.sending_pause_sec;
         spawn(async move {
-            sleep_ms((pause * 1_000.0) as u32).await;
-            // Begun again already, it is not cut off.
-            let again =
-                matches!(practice.peek().asking(), Asking::One(_)) && elements.peek().under_way();
-            if *turn.peek() == now && !again {
+            sleep_ms(wait).await;
+            if *turn.peek() != now {
+                return;
+            }
+            // Keyed on, a group is not over yet, and one character picked,
+            // begun again already, is not cut off.
+            let under_way = elements.peek().under_way();
+            if !done {
+                if !under_way {
+                    let mut practice = practice.write();
+                    practice.over();
+                    keep(ctx, &mut practice);
+                }
+            } else if !under_way || !matches!(practice.peek().asking(), Asking::One(_)) {
                 ask(&mut |practice, rng| practice.next(rng));
             }
         });
@@ -136,7 +180,7 @@ pub fn SendingRoute() -> Element {
 
 /// How fast a group went, its pauses among it, beside the key's own speed:
 /// the same, for one sent without a break.
-fn went(group_wpm: f64, wpm: f64) -> String {
+fn at_speed(group_wpm: f64, wpm: f64) -> String {
     let own = pretty_number(wpm);
     if group_wpm.round() >= wpm.round() {
         format!("your full {own} WPM")
@@ -145,29 +189,55 @@ fn went(group_wpm: f64, wpm: f64) -> String {
     }
 }
 
-/// What to do, or how it went, in one line under what is asked for.
-fn says(practice: &Sending, sent: Option<Sent>, wpm: f64) -> String {
-    let group = practice.asking() == Asking::Groups;
-    let text: String = practice.asked().iter().collect();
-    let went = practice.group_wpm().map(|group_wpm| went(group_wpm, wpm));
-    match sent {
+/// What went wrong in a group of `size`, in a few words: which, where only
+/// one did.
+fn went_wrong(wrong: &[Compared], size: usize) -> String {
+    let of_it: Vec<(char, Option<char>)> = (wrong.iter())
+        .filter_map(|each| Some((each.asked?, each.keyed)))
+        .collect();
+    match (of_it.as_slice(), wrong) {
+        ([(asked, None | Some(LEFT_OUT))], _) => format!("{asked} was left out."),
+        ([(asked, Some(UNREADABLE))], _) => format!("{asked} came out as no character."),
+        ([(asked, Some(keyed))], _) => format!("{asked} came out as {keyed}."),
+        (
+            [],
+            [
+                Compared {
+                    keyed: Some(keyed), ..
+                },
+            ],
+        ) if *keyed != UNREADABLE => {
+            format!("One {keyed} too many.")
+        }
+        ([], _) => format!("{} too many.", wrong.len()),
+        (of_it, _) => format!("{} of {size} went wrong.", of_it.len()),
+    }
+}
+
+/// What to do, or how it went, in one line under what is asked for. `went`
+/// is how, as the screen shows it: none while it is being keyed.
+fn says(practice: &Sending, went: Option<Went>, wrong: &[Compared], wpm: f64) -> String {
+    let speed = practice
+        .group_wpm()
+        .map(|group_wpm| at_speed(group_wpm, wpm));
+    let group = practice.asked().len() > 1;
+    match (went, speed) {
+        (None, _) if practice.again() && group => "Again, from the start.".to_string(),
         // Said again beside the next group, which may be up at once.
-        None => match went {
-            Some(went) => format!("Last one: {went}."),
-            None => "Send it on your paddle.".to_string(),
-        },
-        Some(Sent::Right) => match went {
-            Some(went) => format!("Right, at {went}."),
-            None => "Right.".to_string(),
-        },
-        Some(Sent::Wrong { asked, keyed }) => {
-            let what = keyed.map_or("no character".to_string(), |keyed| keyed.to_string());
-            if group {
-                format!("{asked} came out as {what}. Send {text} again.")
-            } else if keyed.is_some() {
-                format!("That was {what}. Send {text} again.")
-            } else {
-                format!("That is {what}. Send {text} again.")
+        (None, Some(speed)) => format!("Last one: {speed}."),
+        (None, None) => "Send it on your paddle.".to_string(),
+        (Some(Went::Right), Some(speed)) => format!("Right, at {speed}."),
+        (Some(Went::Right), None) => "Right.".to_string(),
+        (Some(Went::Wrong), _) if group => {
+            format!("{} Start again.", went_wrong(wrong, practice.asked().len()))
+        }
+        (Some(Went::Wrong), _) => {
+            let text: String = practice.asked().iter().collect();
+            match wrong.first().and_then(|wrong| wrong.keyed) {
+                Some(keyed) if keyed != UNREADABLE => {
+                    format!("That was {keyed}. Send {text} again.")
+                }
+                _ => format!("That is no character. Send {text} again."),
             }
         }
     }
@@ -193,37 +263,56 @@ pub fn SendingView(
     on_back: EventHandler<()>,
 ) -> Element {
     let asking = practice.asking();
-    let group = asking == Asking::Groups;
+    let group = practice.asked().len() > 1;
     let under_way = elements.under_way();
-    // How a character went shows until it is begun again: tried again, it
-    // does not start out wrong. A group's stays while the rest is keyed.
-    let sent = practice.sent().filter(|_| group || !under_way);
-    let (kind, icon) = match sent {
+    // How it went shows until it is begun again: tried again, it does not
+    // start out wrong, nor with what was keyed before.
+    let went = practice.went().filter(|_| !under_way);
+    let compared = if practice.went().is_some() && under_way {
+        let not_keyed = |ch: &char| Compared {
+            asked: Some(*ch),
+            keyed: None,
+            went: None,
+        };
+        practice.asked().iter().map(not_keyed).collect()
+    } else {
+        practice.compared()
+    };
+    let wrong: Vec<Compared> = (compared.iter().copied())
+        .filter(|each| went.is_some() && each.went == Some(Went::Wrong))
+        .collect();
+    let (kind, icon) = match went {
         None => ("", None),
-        Some(Sent::Right) => (" good", Some(IconName::Check)),
-        Some(Sent::Wrong { .. }) => (" bad", Some(IconName::X)),
+        Some(Went::Right) => (" good", Some(IconName::Check)),
+        Some(Went::Wrong) => (" bad", Some(IconName::X)),
     };
-    // Each letter of a group is right or wrong as it ends.
-    let keyed_kind = match sent {
-        _ if under_way => "",
-        None if practice.right() > 0 => " good",
-        _ => kind,
-    };
-    // How to send it: of a group, only the one that went wrong.
-    let shown = match sent {
-        Some(Sent::Wrong { asked, .. }) if group => Some(asked),
-        _ if group => None,
-        _ => practice.asked().first().copied(),
+    // How to send it: of a group, only the first that went wrong.
+    let shown = if group {
+        wrong.iter().find_map(|wrong| wrong.asked)
+    } else {
+        practice.asked().first().copied()
     };
     let pattern = shown.and_then(morse_for).unwrap_or_default();
-    let letters = practice.asked().iter().enumerate().map(|(at, ch)| {
-        let how = match sent {
-            _ if at < practice.right() => "good",
-            Some(Sent::Wrong { .. }) if at == practice.right() => "bad",
-            _ => "",
-        };
-        (at, *ch, how)
-    });
+    let sounds = match shown {
+        Some(shown) if group => format!("{shown}: {}", spoken(pattern)),
+        _ => spoken(pattern),
+    };
+    let asked: String = practice.asked().iter().collect();
+    // What is being keyed. Of a group it is in the place of how to send one
+    // of it, and gone once the letters keyed say how it went.
+    let elements = if group && went.is_some() {
+        Elements::default()
+    } else {
+        elements
+    };
+    let keyed = rsx! {
+        div {
+            id: "sending-keyed",
+            class: "sending-keyed{kind}",
+            "data-keyed": "{elements.pattern}",
+            MorseBars { pattern: elements.pattern.clone() }
+        }
+    };
     let chip = |active| {
         if active {
             "letter-chip active"
@@ -236,7 +325,7 @@ pub fn SendingView(
             header { class: "row-between",
                 div {
                     h2 { class: "page-title", "Practise sending" }
-                    p { class: "page-sub", "Nothing here is scored." }
+                    p { class: "page-sub", "Read back as you key it." }
                 }
                 button {
                     id: control_id("btn", "sending back"),
@@ -285,30 +374,39 @@ pub fn SendingView(
             div { class: "card listen-stage lesson-stage sending-stage",
                 p {
                     id: "sending-asked",
+                    "data-asked": "{asked}",
                     class: if group { "listen-glyph sending-group" } else { "listen-glyph" },
                     if group {
-                        for (at, ch, how) in letters {
-                            span { key: "{at}", class: how, "{ch}" }
+                        for (at , each) in compared.iter().enumerate() {
+                            span {
+                                key: "{at}",
+                                class: match each.went {
+                                    Some(Went::Right) => "sending-letter good",
+                                    Some(Went::Wrong) => "sending-letter bad",
+                                    None => "sending-letter",
+                                },
+                                b { {each.asked.unwrap_or('\u{a0}').to_string()} }
+                                i { {each.keyed.unwrap_or('\u{a0}').to_string()} }
+                            }
                         }
                     } else {
-                        for ch in practice.asked() {
-                            "{ch}"
-                        }
+                        "{asked}"
                     }
                 }
-                MorseBars { pattern }
-                p { class: "mono lesson-sounds", {spoken(pattern)} }
-                div {
-                    id: "sending-keyed",
-                    class: "sending-keyed{keyed_kind}",
-                    "data-keyed": "{elements.pattern}",
-                    MorseBars { pattern: elements.pattern.clone() }
+                if group && shown.is_none() {
+                    {keyed.clone()}
+                } else {
+                    MorseBars { pattern }
+                }
+                p { class: "mono lesson-sounds", "{sounds}" }
+                if !group {
+                    {keyed}
                 }
                 p { id: "sending-says", class: "lesson-says{kind}", role: "status",
                     if let Some(icon) = icon {
                         Icon { name: icon }
                     }
-                    {says(&practice, sent, wpm)}
+                    {says(&practice, went, &wrong, wpm)}
                 }
             }
             div { class: "lesson-actions",
@@ -327,6 +425,7 @@ pub fn SendingView(
                     "Skip"
                 }
             }
+            SendingProgress { record: practice.record().clone() }
             div { class: "card sending-key",
                 CardHead {
                     icon: IconName::Sliders,
@@ -365,6 +464,7 @@ mod tests {
     use super::*;
     use crate::audio::fake::{Call, Recorder};
     use crate::midi::fake;
+    use crate::persist::Store;
     use crate::testing::{Ui, run};
     use cw_core::TrainingSettings;
     use std::rc::Rc;
@@ -393,11 +493,33 @@ mod tests {
         settings
     }
 
-    fn asked(ui: &Ui) -> char {
+    /// What `name` holds of what is on the screen.
+    fn held(ui: &Ui, name: &str) -> String {
         let html = ui.html();
-        let from = html.find("id=\"sending-asked\"").expect("asked for");
-        let from = from + html[from..].find('>').expect("a tag") + 1;
-        html[from..].chars().next().expect("a character")
+        let from = html.find(&format!("{name}=\"")).expect(name) + name.len() + 2;
+        let held = &html[from..];
+        held[..held.find('"').expect("its end")].to_string()
+    }
+
+    fn asked(ui: &Ui) -> char {
+        held(ui, "data-asked").chars().next().expect("a character")
+    }
+
+    fn asked_group(ui: &Ui) -> Vec<char> {
+        held(ui, "data-asked").chars().collect()
+    }
+
+    /// The letters keyed for a group, as they show under it.
+    fn keyed(ui: &Ui) -> Vec<char> {
+        let html = ui.html();
+        let from = html.find("sending-asked").expect("asked for");
+        let group = &html[from..from + html[from..].find("</p>").expect("its end")];
+        group
+            .split("<i>")
+            .skip(1)
+            .filter_map(|keyed| keyed.chars().next())
+            .filter(|keyed| *keyed != '\u{a0}')
+            .collect()
     }
 
     /// Key `pattern` a paddle at a time, each let go in its own element.
@@ -537,19 +659,9 @@ mod tests {
         });
     }
 
-    fn asked_group(ui: &Ui) -> Vec<char> {
-        let html = ui.html();
-        let from = html.find("id=\"sending-asked\"").expect("asked for");
-        let group = &html[from..from + html[from..].find("</p>").expect("its end")];
-        group
-            .split("</span>")
-            .filter_map(|letter| letter.rsplit('>').next()?.chars().next())
-            .collect()
-    }
-
     /// Groups as long as a session's, in groups of three here, each letter
-    /// marked as it is sent; and how fast it went, once it is: the key's own
-    /// speed without a break, and less with one.
+    /// shown as it is keyed; and how fast it went, once it is right: the
+    /// key's own speed without a break, and less with one.
     #[test]
     fn a_group_says_how_fast_it_went() {
         run(|| async {
@@ -567,11 +679,12 @@ mod tests {
                 "not shown how: {}",
                 ui.html()
             );
-            key(&mut ui, morse_for(group[0]).expect("a pattern")).await;
-            assert!(ui.has("class=\"good\""), "{}", ui.html());
-            for ch in &group[1..] {
+            for ch in &group {
+                assert!(!ui.has("Right"), "{}", ui.html());
                 key(&mut ui, morse_for(*ch).expect("a pattern")).await;
+                assert_eq!(keyed(&ui).last(), Some(ch), "{}", ui.html());
             }
+            assert_eq!(ui.html().matches("sending-letter good").count(), 3);
             // The test's hand leaves four dits between letters, not three.
             let html = ui.html();
             let at = html.find("Right, at ").expect("right") + "Right, at ".len();
@@ -585,32 +698,129 @@ mod tests {
         });
     }
 
-    /// A group gone wrong names the letter that did, and shows how that one
-    /// is sent; the rest keyed on is let go by, and it starts again from its
-    /// first.
+    /// Groups of two, one of them asked for.
+    async fn practising_pairs() -> (Ui, [char; 2]) {
+        let mut settings = settings();
+        settings.curriculum.min_group_size = 2;
+        settings.curriculum.max_group_size = 2;
+        let (mut ui, _recorder) = practising(settings).await;
+        ui.click("btn-groups");
+        let pair = asked_group(&ui).try_into().expect("a pair");
+        (ui, pair)
+    }
+
+    /// A group gone wrong is keyed to its end before anything is said of
+    /// it: then which letter went wrong, and how that one is sent. The next
+    /// paddle begins it again, whichever that is, and it is asked for until
+    /// it is right.
     #[test]
-    fn a_group_gone_wrong_names_the_letter() {
+    fn a_group_gone_wrong_is_sent_again_until_it_is_right() {
         run(|| async {
-            let mut settings = settings();
-            settings.curriculum.min_group_size = 2;
-            settings.curriculum.max_group_size = 2;
-            let (mut ui, _recorder) = practising(settings).await;
-            ui.click("btn-groups");
-            let group = asked_group(&ui);
-            let text: String = group.iter().collect();
-            let patterns = [group[0], group[1]].map(|ch| morse_for(ch).expect("a pattern"));
-            key(&mut ui, patterns[0]).await;
+            let (mut ui, pair) = practising_pairs().await;
+            let patterns = pair.map(|ch| morse_for(ch).expect("a pattern"));
             key(&mut ui, ".").await;
-            let wrong = format!("{} came out as E. Send {text} again.", group[1]);
-            assert!(ui.has(&wrong), "{}", ui.html());
-            assert!(ui.has("class=\"bad\"") && ui.has(&spoken(patterns[1])));
-            key(&mut ui, "..").await;
-            assert!(ui.has(&wrong), "the rest says nothing: {}", ui.html());
-            key(&mut ui, patterns[0]).await;
-            assert!(!ui.has(&wrong));
+            assert!(!ui.has("Start again"), "not over: {}", ui.html());
+            assert!(!ui.has("sending-letter bad"));
             key(&mut ui, patterns[1]).await;
+            // The rest of a word space.
+            ui.advance(4 * DIT_MS + 20).await;
+            let wrong = format!("{} came out as E. Start again.", pair[0]);
+            assert!(ui.has(&wrong), "{}", ui.html());
+            assert_eq!(keyed(&ui), ['E', pair[1]]);
+            let marks = |ui: &Ui, how| ui.html().matches(how).count();
+            assert_eq!(marks(&ui, "sending-letter bad"), 1);
+            assert_eq!(marks(&ui, "sending-letter good"), 1);
+            assert!(ui.has(&format!("{}: {}", pair[0], spoken(patterns[0]))));
+            // Only the last of it, as if to put that right: a new try.
+            fake::send(&[0x90, 1, 127]);
+            ui.advance(20).await;
+            assert!(ui.has("Again, from the start."), "{}", ui.html());
+            assert!(keyed(&ui).is_empty(), "{}", ui.html());
+            assert!(!ui.has("sending-letter bad"));
+            fake::send(&[0x80, 1, 0]);
+            ui.advance(5 * DIT_MS).await;
+            assert_eq!(keyed(&ui), ['E']);
+            // Given up on there, it is over a while after.
+            ui.advance(2_100).await;
+            assert!(ui.has(&wrong), "{}", ui.html());
+            for pattern in patterns {
+                key(&mut ui, pattern).await;
+            }
             assert!(ui.has("Right, at "), "{}", ui.html());
+            ui.advance(PAUSE_MS + 50).await;
+            assert_ne!(asked_group(&ui), pair);
         });
+    }
+
+    /// How sending goes shows as it goes, the first try at each counting;
+    /// and it is there the next time, with what went wrong asked for more.
+    #[test]
+    fn how_sending_went_is_kept() {
+        run(|| async {
+            let (mut ui, pair) = practising_pairs().await;
+            assert!(ui.has("Send a few characters"), "{}", ui.html());
+            for keyed in [".", morse_for(pair[1]).expect("a pattern")] {
+                key(&mut ui, keyed).await;
+            }
+            assert!(ui.has("Send a few characters"), "not over yet");
+            ui.advance(4 * DIT_MS + 20).await;
+            let shown = |ui: &Ui| {
+                assert!(ui.has("0 of 1"), "{}", ui.html());
+                assert!(ui.has("came out as E once"), "{}", ui.html());
+            };
+            shown(&ui);
+            for ch in pair {
+                key(&mut ui, morse_for(ch).expect("a pattern")).await;
+            }
+            assert!(ui.has("Right, at "), "{}", ui.html());
+            shown(&ui);
+            let kept = ui.store.load_sending().expect("kept");
+            let letters = SendingRecord::read(&kept).letters();
+            assert_eq!(letters.iter().map(|letter| letter.total).sum::<u32>(), 2);
+            ui.click("btn-sending-back");
+            ui.click("btn-practise-sending");
+            shown(&ui);
+        });
+    }
+
+    /// Another window of the app practising too loses nothing of what this
+    /// one kept, nor this one of the other's.
+    #[test]
+    fn two_windows_add_to_one_record() {
+        run(|| async {
+            let (mut ui, _recorder) = practising(settings()).await;
+            let elsewhere = r#"{"letters":{"Q":{"tries":4,"right":1,"lately":"YYQY"}}}"#;
+            ui.store.save_sending(elsewhere);
+            let pattern = morse_for(asked(&ui)).expect("a pattern");
+            key(&mut ui, pattern).await;
+            assert!(ui.has("came out as Y 3 times"), "{}", ui.html());
+            let kept = ui.store.load_sending().expect("kept");
+            assert_eq!(SendingRecord::read(&kept).letters().len(), 2);
+        });
+    }
+
+    /// What went wrong is said of the group's own letters: a letter keyed
+    /// beyond them is one too many, and not one more of them wrong.
+    #[test]
+    fn what_went_wrong_is_said_in_a_few_words() {
+        let wrong = |asked: Option<char>, keyed: char| Compared {
+            asked,
+            keyed: Some(keyed),
+            went: Some(Went::Wrong),
+        };
+        let (s, k) = (Some('S'), Some('K'));
+        for (each, says) in [
+            (vec![wrong(s, 'I')], "S came out as I."),
+            (vec![wrong(s, LEFT_OUT)], "S was left out."),
+            (vec![wrong(s, UNREADABLE)], "S came out as no character."),
+            (vec![wrong(None, 'E')], "One E too many."),
+            (vec![wrong(None, UNREADABLE)], "1 too many."),
+            (vec![wrong(None, 'E'), wrong(None, 'T')], "2 too many."),
+            (vec![wrong(s, 'I'), wrong(None, 'E')], "S came out as I."),
+            (vec![wrong(s, 'I'), wrong(k, 'T')], "2 of 4 went wrong."),
+        ] {
+            assert_eq!(went_wrong(&each, 4), says);
+        }
     }
 
     /// The wait before the next is the learner's to set, down to none, and

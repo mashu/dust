@@ -2328,7 +2328,10 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   overflow-x: auto;
   padding: 0.2rem 0.15rem 0.5rem;
   -webkit-overflow-scrolling: touch;
+  /* Where a scrollbar takes room of its own, on Linux and Windows, it is the
+     page's: no white track across it. */
   scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 .letter-chip {
   flex: 0 0 auto;
@@ -3150,9 +3153,15 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 .sending-keyed.bad .listen-morse i { background: var(--bad); }
 /* A group in one line on a phone, up to nine long, and in two beyond. */
 .sending-stage .listen-glyph.sending-group { font-size: clamp(2.1rem, 13vw, 4rem); line-height: 1.22; letter-spacing: 0.06em; overflow-wrap: anywhere; }
-.sending-group .good { color: var(--good); }
-.sending-group .bad { color: var(--bad); }
-/* Kept for how one that goes wrong is sent, so nothing moves as it does. */
+/* Each letter over what was keyed for it. */
+.sending-letter { display: inline-flex; flex-direction: column; align-items: center; }
+.sending-letter b { font-weight: inherit; }
+.sending-letter i { font-style: normal; font-size: 0.5em; line-height: 1.3; color: var(--ink-soft); }
+.sending-letter.good b { color: var(--good); }
+.sending-letter.bad b, .sending-letter.bad i { color: var(--bad); }
+/* What is being keyed is in the place of how one gone wrong is sent, so
+   nothing moves as that shows. */
+.sending-stage > .sending-group ~ .sending-keyed .listen-morse { margin: 0.9rem 0 0.7rem; min-height: 14px; }
 .sending-stage .lesson-sounds { min-height: 1.5em; }
 /* Side by side where both fit. */
 .sending-pace { display: flex; flex-wrap: wrap; gap: 0.7rem 1.2rem; }

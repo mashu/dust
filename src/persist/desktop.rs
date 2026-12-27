@@ -30,6 +30,7 @@ const TOLD_OF_PADDLE_KEYS: &str = "told_of_paddle_keys.txt";
 const SETTINGS: &str = "settings.json";
 const COUNTERS: &str = "auto_adjust.json";
 const LAST_BACKUP: &str = "last_backup.txt";
+const SENDING: &str = "sending.json";
 /// What sync keeps ([`Store::load_sync`]).
 const SYNC: &str = "sync.json";
 /// The sessions and runs marked open ([`Store::mark_open`]): each copy of
@@ -568,6 +569,14 @@ impl Store for DesktopStore {
                 stored.remove(key.as_str());
             }
         });
+    }
+
+    fn load_sending(&self) -> Option<String> {
+        fs::read_to_string(self.root.join(SENDING)).ok()
+    }
+
+    fn save_sending(&self, record: &str) -> bool {
+        self.write(SENDING, record.as_bytes()).is_ok()
     }
 
     fn last_backup(&self) -> Option<u64> {
@@ -1671,12 +1680,17 @@ pub(super) mod tests {
         never.curriculum.level += 7;
         store.clear_auto_counters(&[CountersKey::of(&never)]);
 
+        assert_eq!(store.load_sending(), None);
+        assert!(store.save_sending("a record"));
+        assert_eq!(store.load_sending().as_deref(), Some("a record"));
+
         // Every write took its name whole, and left nothing behind.
         assert_eq!(
             files(&dir),
             [
                 "auto_adjust.json",
                 "history",
+                "sending.json",
                 "settings.json",
                 "theme.txt",
                 "tutorial_done.txt"

@@ -173,8 +173,19 @@ fn along(share: f64) -> f64 {
 
 /// One character's row; `timing` is whether any character has been timed,
 /// so that one never timed says so. Until any is, the card says how timing
-/// works once, rather than every row saying it has none.
-fn row_view(letter: &CharacterDiagnostic, bands: RecognitionBands, timing: bool) -> Element {
+/// works once, rather than every row saying it has none. `more` is said
+/// after the rest, where there is more to say.
+pub fn row_view(
+    letter: &CharacterDiagnostic,
+    bands: RecognitionBands,
+    timing: bool,
+    more: Option<String>,
+) -> Element {
+    let label = letter_label(letter, bands, timing);
+    let label = match &more {
+        Some(more) => format!("{label}, {more}"),
+        None => label,
+    };
     let (low, high) = letter.accuracy_interval(LIKELY);
     let (low, high) = (along(low), along(high));
     rsx! {
@@ -182,7 +193,7 @@ fn row_view(letter: &CharacterDiagnostic, bands: RecognitionBands, timing: bool)
             id: control_id("letter", &id_part(letter.letter)),
             class: "letter-row stat-row {status_class(letter.status)}",
             role: "listitem",
-            aria_label: "{letter_label(letter, bands, timing)}",
+            aria_label: "{label}",
             span { class: "letter-key group-text", "{letter.letter}" }
             div { class: "bar-track marked",
                 span {
@@ -234,6 +245,9 @@ fn row_view(letter: &CharacterDiagnostic, bands: RecognitionBands, timing: bool)
                     CopyTime::Timed { ms } => rsx! { " · copy time {millis(ms)}" },
                     CopyTime::Provisional { ms, tries } => rsx! { " · copy time about {millis(ms)} so far, {tries} of {RECOGNITION_MIN_TRIES} tries timed" },
                     CopyTime::Untimed => rsx! {},
+                }
+                if let Some(more) = more {
+                    " · {more}"
                 }
             }
         }
@@ -346,7 +360,7 @@ pub fn LettersTab(settings: TrainingSettings, #[props(into)] sessions: History) 
             }
             div { class: "stat-rows", role: "list",
                 for letter in letters.iter() {
-                    {row_view(letter, bands, timing)}
+                    {row_view(letter, bands, timing, None)}
                 }
             }
         }
