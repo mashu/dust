@@ -9,21 +9,22 @@ use dioxus::prelude::*;
 use crate::contest_runtime::refocus_run;
 use crate::keep_awake::use_keep_awake;
 use crate::keep_playing::use_keep_playing;
-use crate::page::scroll_to_top;
+use crate::page::{scroll_to_head_of, scroll_to_top};
 use crate::page_closed::use_end_on_close;
 use crate::page_hidden::{APP_HIDDEN, APP_SHOWN, use_page_hidden, use_page_shown};
 use crate::persist::progress::BOOT_NOTE_AFTER_MS;
 use crate::routes::Route;
 use crate::session_runtime::finish_run;
-use crate::state::{AppCtx, AppState, Screen, ToastAction};
+use crate::state::{AppCtx, AppState, Aside, Screen, ToastAction};
 use crate::theme::Theme;
 use crate::time::{POLL_MS, mono_ms, sleep_ms};
 use crate::ui::contest::RunAnnouncer;
 use crate::ui::notice::NoticeBanner;
 use crate::ui::paddle::use_paddle_keys;
+use crate::ui::settings::KEY_AND_PADDLES;
 use crate::ui::sync_pip::SyncCorner;
 use crate::ui::tour::{TourButton, TourDock};
-use crate::ui::widgets::{Icon, IconName, control_id, keep_focus};
+use crate::ui::widgets::{Icon, IconName, control_id, fold_id, keep_focus};
 
 // Every build has the stylesheet before its first paint, so no frame is ever
 // drawn unstyled. Desktop and the phones inline this in the webview's head
@@ -169,7 +170,7 @@ fn BootScreen(theme: &'static str, note: Option<String>) -> Element {
         div { class: "app-root", "data-theme": theme,
             div { class: "boot-screen",
                 if note.is_some() {
-                    div { class: "boot-mark", aria_hidden: "true", "·−" }
+                    div { class: "boot-mark", aria_hidden: "true" }
                     div { class: "boot-name", "Dust" }
                     div { class: "boot-pulse", aria_hidden: "true", span {} }
                 }
@@ -223,10 +224,15 @@ fn Shell() -> Element {
     crate::system_back::use_system_back(ctx);
     // Each screen opens at its top, wherever the one before it was scrolled
     // to: a run started from the foot of its results would otherwise begin
-    // with its clock and its fields out of sight.
+    // with its clock and its fields out of sight. Settings opened for the
+    // paddles opens at those.
     use_effect(move || {
         let _ = screen();
-        scroll_to_top();
+        if *ctx.aside.peek() == Some(Aside::Paddles) {
+            scroll_to_head_of(&fold_id(KEY_AND_PADDLES));
+        } else {
+            scroll_to_top();
+        }
     });
     #[cfg(feature = "desktop")]
     crate::ui::floating::use_floating_window(ctx);
@@ -256,6 +262,7 @@ fn Shell() -> Element {
 
     let screen_now = screen();
     let show_nav = screen_now != Screen::Training;
+    let aside = ctx.is_aside();
     let shell_class = if show_nav { "shell has-nav" } else { "shell" };
     let screen_key = screen_now.key();
     let theme_attr = theme().key();
@@ -279,7 +286,7 @@ fn Shell() -> Element {
             div { class: shell_class,
                 header { class: "header-bar",
                     div { class: "brand",
-                        span { class: "brand-mark", aria_hidden: "true", "·−" }
+                        span { class: "brand-mark", aria_hidden: "true" }
                         div {
                             p { class: "brand-name", "Dust" }
                             p { class: "brand-sub", "CW group trainer" }
@@ -342,6 +349,16 @@ fn Shell() -> Element {
             }
             if show_nav {
                 div { class: "bottom-dock",
+                    // Over the nav, in reach wherever the page is.
+                    if aside {
+                        button {
+                            id: control_id("btn", "back to sending"),
+                            class: "btn btn-secondary btn-sm way-back",
+                            onclick: move |_| ctx.go_to(Screen::Sending),
+                            Icon { name: IconName::Back }
+                            "Back to sending"
+                        }
+                    }
                     nav { class: "bottom-nav",
                         button {
                             id: control_id("nav", "practice"),
@@ -374,7 +391,12 @@ fn Shell() -> Element {
                 SyncCorner {}
             }
             if let Some(toast) = toasts.current() {
-                div { class: if show_nav { "toast-dock has-nav" } else { "toast-dock" },
+                div {
+                    class: match (show_nav, aside) {
+                        (false, _) => "toast-dock",
+                        (true, false) => "toast-dock has-nav",
+                        (true, true) => "toast-dock has-nav has-way-back",
+                    },
                     div { class: "toast", role: "status",
                         span { "{toast.text}" }
                         if let Some(action) = toast.action {
@@ -3468,6 +3490,7 @@ mod ui_tests {
             for (tab, marker) in [
                 ("seg-letters", "Letter accuracy"),
                 ("seg-mistakes", "Common confusions"),
+                ("seg-sending", "How you send"),
                 ("seg-sampling", "What comes up next"),
                 ("seg-history", "Session history"),
                 ("seg-overview", "Accuracy over time"),

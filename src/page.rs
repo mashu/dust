@@ -174,6 +174,20 @@ pub(crate) fn scroll_to_top() {
     });
 }
 
+/// Scroll the page to the control with this id, at its head.
+pub(crate) fn scroll_to_head_of(id: &str) {
+    // Tests have no page to run it on: the harness keeps what was asked for.
+    #[cfg(test)]
+    crate::testing::ask_scroll_to(id);
+    #[cfg(not(test))]
+    {
+        let script = format!("document.getElementById({id:?})?.scrollIntoView();");
+        dioxus::core::spawn_forever(async move {
+            let _ = dioxus::prelude::document::eval(&script).await;
+        });
+    }
+}
+
 /// Whether Dust is what the learner is using now, rather than another
 /// window or tab: what a key pressed would reach. For what comes in by
 /// itself, as a MIDI paddle's notes do, whatever window is up.

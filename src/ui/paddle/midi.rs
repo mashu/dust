@@ -12,7 +12,7 @@ use dioxus::core::Task;
 
 use super::*;
 use crate::midi::{self, HAS_MIDI, Listening, MidiDevices, MidiNews, MidiRefusal};
-use crate::ui::widgets::Switch;
+use crate::ui::widgets::{Icon, IconName, Switch};
 
 /// What a contact closed by a note is marked with, in place of the code of
 /// a key: no key's code reads like it.
@@ -296,6 +296,59 @@ fn midi_says(
     says.join(" ")
 }
 
+/// How the paddles stand in a few words, for a screen that has no more of
+/// them than that, and the dot that goes before a MIDI one's.
+fn chip_says(
+    state: &MidiState,
+    stray: bool,
+    mode: KeyerMode,
+) -> (Option<&'static str>, &'static str) {
+    let says = match state {
+        MidiState::Off if mode.is_straight() => return (None, "Key: [ or ]"),
+        MidiState::Off => return (None, "Paddles: [ and ]"),
+        MidiState::Asking => "Looking for a MIDI paddle",
+        MidiState::AskFirst => "MIDI paddle not allowed yet",
+        MidiState::Refused(MidiRefusal::NotHere) => "No MIDI in this browser",
+        MidiState::Refused(MidiRefusal::Blocked) => "MIDI is blocked",
+        MidiState::Refused(MidiRefusal::Failed) => "MIDI could not be opened",
+        MidiState::Listening(devices) if !devices.heard.is_empty() => {
+            if !stray {
+                return (Some("status-dot ready"), "MIDI paddle connected");
+            }
+            "MIDI paddle not set yet"
+        }
+        MidiState::Listening(devices) if devices.busy.is_empty() => "No MIDI paddle found",
+        MidiState::Listening(_) => "MIDI paddle in use elsewhere",
+    };
+    (Some("status-dot"), says)
+}
+
+/// How the paddles stand, on a chip that leads to where they are set.
+#[component]
+pub fn PaddleChip(mode: KeyerMode, onclick: EventHandler<()>) -> Element {
+    let midi = try_use_context::<MidiPaddle>().filter(|_| HAS_MIDI);
+    let (dot, says) = match midi {
+        Some(midi) => chip_says(&midi.state.read(), (midi.stray)().is_some(), mode),
+        None => chip_says(&MidiState::Off, false, mode),
+    };
+    rsx! {
+        span { role: "status",
+            button {
+                id: control_id("btn", "paddle settings"),
+                class: "link-toggle",
+                title: "Paddle settings",
+                onclick: move |_| onclick.call(()),
+                if let Some(dot) = dot {
+                    span { class: dot, aria_hidden: "true" }
+                } else {
+                    Icon { name: IconName::Sliders }
+                }
+                "{says}"
+            }
+        }
+    }
+}
+
 /// Hear a MIDI paddle or not, how that stands, and what its paddles are.
 /// Nothing at all in a build that has no MIDI, or drawn without the app's
 /// keyer.
@@ -388,6 +441,38 @@ mod tests {
         fake::plug_in(&["Paddle"]);
         ui.settle();
         ui
+    }
+
+    /// The chip says how a MIDI paddle stands, and is green for one that
+    /// keys; with none to hear, it says what the paddles are.
+    #[test]
+    fn the_chip_says_how_the_paddles_stand() {
+        let devices = |heard: &[&str], busy: &[&str]| {
+            let names = |names: &[&str]| names.iter().map(ToString::to_string).collect();
+            MidiState::Listening(MidiDevices {
+                heard: names(heard),
+                busy: names(busy),
+            })
+        };
+        let mode = KeyerMode::IambicB;
+        let ready = (Some("status-dot ready"), "MIDI paddle connected");
+        assert_eq!(chip_says(&devices(&["A"], &["B"]), false, mode), ready);
+        for (state, stray, says) in [
+            (devices(&["A"], &[]), true, "MIDI paddle not set yet"),
+            (devices(&[], &[]), false, "No MIDI paddle found"),
+            (devices(&[], &["B"]), false, "MIDI paddle in use elsewhere"),
+            (MidiState::AskFirst, false, "MIDI paddle not allowed yet"),
+            (
+                MidiState::Refused(MidiRefusal::NotHere),
+                false,
+                "No MIDI in this browser",
+            ),
+        ] {
+            assert_eq!(chip_says(&state, stray, mode), (Some("status-dot"), says));
+        }
+        let off = |mode| chip_says(&MidiState::Off, false, mode);
+        assert_eq!(off(mode), (None, "Paddles: [ and ]"));
+        assert_eq!(off(KeyerMode::Straight), (None, "Key: [ or ]"));
     }
 
     fn heard(ui: &Ui, letters: &str) -> bool {

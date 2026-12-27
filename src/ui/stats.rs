@@ -1,5 +1,5 @@
 use cw_core::{
-    AccuracyPoint, CharSetMode, EstimatePoint, EstimateReading, PER_SESSION_UP_TO,
+    AccuracyPoint, CharSetMode, EstimatePoint, EstimateReading, PER_SESSION_UP_TO, SendingRecord,
     TrainingSettings, accuracy_buckets, accuracy_chart, adaptive_speed_on, adapts_group_size,
     adapts_speed, best_accuracy, level_up_line, mastered_count, overall_accuracy,
 };
@@ -15,27 +15,31 @@ use crate::ui::forecast::contest_speeds;
 use crate::ui::help;
 use crate::ui::letters::LettersTab;
 use crate::ui::scores::ScoresTab;
+use crate::ui::sending::SendingProgress;
 use crate::ui::settings::aim_label;
 use crate::ui::settings_charset::mode_label;
 use crate::ui::stats_detail::{HistoryTab, MistakesTab, SamplingTab};
 use crate::ui::widgets::{CardHead, IconName, Seg, control_id};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StatsTab {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StatsTab {
+    #[default]
     Overview,
     Scores,
     Letters,
     Mistakes,
+    Sending,
     Sampling,
     History,
 }
 
 /// The tabs, in the order the control offers them.
-const TABS: [(StatsTab, &str); 6] = [
+const TABS: [(StatsTab, &str); 7] = [
     (StatsTab::Overview, "Overview"),
     (StatsTab::Scores, "Scores"),
     (StatsTab::Letters, "Letters"),
     (StatsTab::Mistakes, "Mistakes"),
+    (StatsTab::Sending, "Sending"),
     (StatsTab::Sampling, "Sampling"),
     (StatsTab::History, "History"),
 ];
@@ -357,8 +361,14 @@ pub fn StatsView(
     /// ([`crate::ui::today::use_today`]), or else as the clock reads it.
     #[props(default = crate::time::local_date_string())]
     today: String,
+    /// How sending has gone, kept apart from the sessions.
+    #[props(default)]
+    sending: SendingRecord,
+    /// The tab it opens at.
+    #[props(default)]
+    opens_at: StatsTab,
 ) -> Element {
-    let mut tab = use_signal(|| StatsTab::Overview);
+    let mut tab = use_signal(|| opens_at);
     // Accuracy, letters and mistakes are counted over the whole history: a
     // letter is the same letter whichever character set it was sent under.
     // Only the sampling snapshot narrows to the current set, and it does that
@@ -377,7 +387,9 @@ pub fn StatsView(
     };
     // Synced, the history is every device's.
     let synced = sync.as_ref().is_some_and(|view| view.status.is_on());
-    let whose = if synced {
+    let whose = if tab() == StatsTab::Sending {
+        "What you keyed in Practise sending, on this device."
+    } else if synced {
         "Every session scored on your synced devices, whatever it practised."
     } else {
         "Every session scored on this device, whatever it practised."
@@ -400,6 +412,7 @@ pub fn StatsView(
                 StatsTab::Scores => rsx! { ScoresTab { sessions, today } },
                 StatsTab::Letters => rsx! { LettersTab { settings, sessions } },
                 StatsTab::Mistakes => rsx! { MistakesTab { sessions } },
+                StatsTab::Sending => rsx! { SendingProgress { record: sending } },
                 StatsTab::Sampling => rsx! { SamplingTab { settings, sessions } },
                 StatsTab::History => rsx! { HistoryTab { sessions, on_delete, backups, sync } },
             }

@@ -8,7 +8,8 @@
 //! So while the app is away from Home, on another screen or in a session,
 //! the page keeps one entry of the app's own on its history. Back takes it
 //! off, and the app does what the screen's own way back does: any other
-//! screen goes Home, and a session or a run under way pauses, as it would
+//! screen goes Home, or to the sending practice where it was opened from
+//! there, and a session or a run under way pauses, as it would
 //! with the app put behind, and Back again ends it as Exit ends it, keeping
 //! what it has. Home keeps no entry, so Back there leaves the app as it
 //! always has. Going Home by the app's own buttons takes the entry off again, or
@@ -110,6 +111,7 @@ fn answer_back(ctx: AppCtx) {
                 finish_run(ctx);
             }
         }
+        Screen::Settings | Screen::Stats if ctx.is_aside() => ctx.go_to(Screen::Sending),
         Screen::Settings | Screen::Stats | Screen::Listen | Screen::Sending | Screen::Results => {
             ctx.go_to(Screen::Home);
         }
@@ -274,6 +276,26 @@ mod tests {
         assert!(entry.popped(false));
         assert!(!entry.popped(true));
         assert_eq!(entry.follow(false), Some(Step::Back));
+    }
+
+    /// A screen opened from the sending practice for a look goes back to it,
+    /// and that Home.
+    #[test]
+    fn back_from_a_look_aside_goes_back_to_the_sending_practice() {
+        run(|| async {
+            let (mut ui, _recorder) = Ui::app_with_settings(test_settings());
+            for look in ["btn-how-you-send", "btn-paddle-settings"] {
+                ui.click("btn-practise-sending");
+                ui.click(look);
+                assert_ne!(ui.screen(), "sending");
+                assert!(ui.with_app(|_| press_back()));
+                assert_eq!(ui.screen(), "sending");
+                assert_eq!(entries(), 1, "away from Home still");
+                assert!(ui.with_app(|_| press_back()));
+                assert_eq!(ui.screen(), "home");
+                assert_eq!(entries(), 0);
+            }
+        });
     }
 
     /// Back on any screen but Home goes Home, as the screen's own way back

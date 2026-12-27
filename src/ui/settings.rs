@@ -11,9 +11,9 @@ use cw_core::{
     GROUP_REPEAT_MAX, GROUP_REPEAT_MIN, GROUP_SIZE_MAX, GROUP_SIZE_MIN, GROUP_TIMEOUT_MAX_SEC,
     KeyerMode, MASTER_VOLUME_MIN, MY_SENDING_MAX_DB, MY_SENDING_OFF_DB, NUM_GROUPS_MAX,
     NUM_GROUPS_MIN, RECOGNITION_BAND_MAX_MS, RECOGNITION_BAND_MIN_MS, RangeSetting,
-    RecognitionBands, RecognitionEdge, SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ, SettingsSection,
-    SpeedPath, TrainingSettings, VOLUME_MAX, VOLUME_MIN, WPM_MAX, WPM_MIN, adaptive_speed_on,
-    adapts_group_size, adapts_speed, aim_section,
+    RecognitionBands, RecognitionEdge, SENDING_PAUSE_MAX_SEC, SIDE_TONE_MAX_HZ, SIDE_TONE_MIN_HZ,
+    SettingsSection, SpeedPath, TrainingSettings, VOLUME_MAX, VOLUME_MIN, WPM_MAX, WPM_MIN,
+    adaptive_speed_on, adapts_group_size, adapts_speed, aim_section,
 };
 use dioxus::prelude::*;
 
@@ -102,6 +102,9 @@ pub fn SettingsView(
     #[props(default)]
     dialogue: Option<Dialogue>,
     #[props(default)] on_hear_qsos: EventHandler<()>,
+    /// Opened for the paddles, which start unfolded.
+    #[props(default)]
+    for_paddles: bool,
 ) -> Element {
     // A contest has a station of its own, and no level to move or groups to
     // set a preset for.
@@ -136,7 +139,7 @@ pub fn SettingsView(
                 StationCard { settings }
             }
             SpeedCard { settings }
-            SessionShapeCard { settings }
+            SessionShapeCard { settings, for_paddles }
             ToneCard { settings }
             if levels {
                 AutoLevelSettingsCard { settings }
@@ -271,6 +274,7 @@ struct SessionShape {
     paddle_swap: bool,
     midi_paddle: bool,
     paddle_keys_by_place: bool,
+    sending_pause_sec: f64,
 }
 
 impl SessionShape {
@@ -302,6 +306,7 @@ impl SessionShape {
             paddle_swap: p.paddle_swap,
             midi_paddle: p.midi_paddle,
             paddle_keys_by_place: p.paddle_keys_by_place,
+            sending_pause_sec: p.sending_pause_sec,
         }
     }
 }
@@ -353,6 +358,9 @@ impl SessionShape {
     }
 }
 
+/// The options of the key, on the Session shape card.
+pub const KEY_AND_PADDLES: &str = "Key and paddles";
+
 /// What an aim asks of you, in a sentence: of the groups copied whole, if
 /// group size adapts; of the characters right, if speed does.
 fn aim_note(aim: Aim, groups: bool, chars: bool) -> String {
@@ -390,7 +398,7 @@ fn AimFor(settings: Signal<TrainingSettings>, aim: Aim, note: String) -> Element
 }
 
 #[component]
-fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
+fn SessionShapeCard(settings: Signal<TrainingSettings>, for_paddles: bool) -> Element {
     let shape = use_memo(move || SessionShape::of(&settings.read()));
     let s = shape.read();
     // When the box takes typing while a group is sent again, as the lock
@@ -542,7 +550,10 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                     }
                 }
             }
-            OptionsFold { title: "Key and paddles", set: s.key_set(),
+            OptionsFold {
+                title: KEY_AND_PADDLES,
+                set: s.key_set(),
+                starts_open: for_paddles,
                 div { class: "field",
                     span { class: "field-label", "Key" }
                     div { class: "segmented", role: "group", aria_label: "Key",
@@ -558,15 +569,27 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                         "{keyer_description(s.keyer_mode)}"
                     }
                 }
-                NumberField {
-                    label: "Key speed",
-                    value: s.keyer_wpm,
-                    min: WPM_MIN,
-                    max: WPM_MAX,
-                    step: 1.0,
-                    unit: "WPM",
-                    onchange: move |v| settings.write().playback.keyer_wpm = v,
+                div { class: "key-pace",
+                    NumberField {
+                        label: "Key speed",
+                        value: s.keyer_wpm,
+                        min: WPM_MIN,
+                        max: WPM_MAX,
+                        step: 1.0,
+                        unit: "WPM",
+                        onchange: move |v| settings.write().playback.keyer_wpm = v,
+                    }
+                    NumberField {
+                        label: "Pause in sending practice",
+                        value: s.sending_pause_sec,
+                        min: 0.0,
+                        max: SENDING_PAUSE_MAX_SEC,
+                        step: 0.1,
+                        unit: "sec",
+                        onchange: move |v| settings.write().playback.sending_pause_sec = v,
+                    }
                 }
+                MidiControls {}
                 PaddlePad { mode: s.keyer_mode }
                 if !s.keyer_mode.is_straight() {
                     Switch {
@@ -582,7 +605,6 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                     checked: s.paddle_keys_by_place,
                     onchange: move |on| settings.write().playback.paddle_keys_by_place = on,
                 }
-                MidiControls {}
             }
         }
     }

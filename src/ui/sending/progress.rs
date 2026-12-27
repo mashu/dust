@@ -1,5 +1,4 @@
-//! How sending has gone, on the practice's own screen: the shares sent right
-//! and the speed of the groups, and each character as the Letter accuracy
+//! How sending has gone, on a tab of Stats: the shares sent right and the speed of the groups, and each character as the Letter accuracy
 //! card has it of copying, the ones that need the most work first.
 
 use cw_core::{
@@ -8,11 +7,7 @@ use cw_core::{
 use dioxus::prelude::*;
 
 use crate::ui::letters::row_view;
-use crate::ui::widgets::{CardHead, IconName, control_id, pretty_number};
-
-/// How many characters are listed until every one is asked for: the ones to
-/// work on, rather than a page of them under what is being keyed.
-const LISTED: usize = 5;
+use crate::ui::widgets::{CardHead, IconName, pretty_number};
 
 /// What `letter` mostly came out as where it went wrong.
 fn came_out(record: &SendingRecord, letter: char) -> Option<String> {
@@ -32,9 +27,7 @@ fn came_out(record: &SendingRecord, letter: char) -> Option<String> {
 /// The card.
 #[component]
 pub fn SendingProgress(record: SendingRecord) -> Element {
-    let mut every = use_signal(|| false);
     let letters: Vec<CharacterDiagnostic> = record.letters();
-    let listed = if every() { letters.len() } else { LISTED };
     let whole = |value: Option<f64>, unit: &str| {
         value.map_or("—".to_string(), |value| {
             format!("{}{unit}", pretty_number(value.round()))
@@ -52,7 +45,7 @@ pub fn SendingProgress(record: SendingRecord) -> Element {
                 note: "How often each comes out right the first time",
             }
             if letters.is_empty() {
-                p { class: "muted hint", "Send a few characters to see which need work." }
+                p { class: "muted hint", "Nothing sent yet. Practise sending, and the characters that need work come first here." }
             } else {
                 div { class: "grid-3",
                     div { class: "kpi emerald",
@@ -71,22 +64,10 @@ pub fn SendingProgress(record: SendingRecord) -> Element {
                     }
                 }
                 div { class: "stat-rows", role: "list",
-                    for letter in letters.iter().take(listed) {
+                    for letter in &letters {
                         {
                             let came_out = came_out(&record, letter.letter);
                             row_view(letter, RecognitionBands::default(), false, came_out)
-                        }
-                    }
-                }
-                if letters.len() > LISTED {
-                    button {
-                        id: control_id("btn", "every character sent"),
-                        class: if every() { "link-toggle board-more open" } else { "link-toggle board-more" },
-                        onclick: move |_| every.toggle(),
-                        if every() {
-                            "Show the {LISTED} to work on"
-                        } else {
-                            "Show all {letters.len()}"
                         }
                     }
                 }
@@ -125,7 +106,7 @@ mod tests {
     #[test]
     fn nothing_sent_yet_says_so() {
         let html = html(SendingRecord::default());
-        assert!(html.contains("Send a few characters"), "{html}");
+        assert!(html.contains("Nothing sent yet"), "{html}");
         assert!(!html.contains("kpi"), "{html}");
     }
 
@@ -153,22 +134,6 @@ mod tests {
         at("left out once");
         at("2 of 3");
         at(">17<");
-        assert!(!html.contains("Show all"), "four are listed as they are");
-    }
-
-    /// The few to work on, until every one is asked for.
-    #[test]
-    fn every_character_is_a_press_away() {
-        let letters = ["K", "M", "U", "R", "E", "S", "N"];
-        let letters = letters.map(|ch| (ch.chars().next().expect("one"), ch));
-        let record = record(&letters, &[]);
-        let mut ui = Ui::new(SendingProgress, SendingProgressProps { record });
-        let rows = |ui: &Ui| ui.html().matches("role=\"listitem\"").count();
-        assert_eq!(rows(&ui), LISTED);
-        assert!(ui.has("Show all 7"), "{}", ui.html());
-        ui.click("btn-every-character-sent");
-        assert_eq!(rows(&ui), 7);
-        assert!(ui.has("Show the 5 to work on"));
     }
 
     #[test]

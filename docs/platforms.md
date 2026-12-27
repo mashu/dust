@@ -618,8 +618,8 @@ has; without one it is drawn solid.
 
 ## MIDI paddles
 
-A paddle on a USB MIDI adapter (**Settings → Key and paddles → MIDI
-paddle**, and on the sending practice) closes the same contacts as `[` and
+A paddle on a USB MIDI adapter (**Settings → Session shape → Key and
+paddles → MIDI paddle**) closes the same contacts as `[` and
 `]`: a note starting is a paddle closed, the note ending is it opened, on any
 channel. The key's mode, its speed and its sidetone are Dust's own. It is off
 until it is turned on, and stays each device's own, as the other paddle

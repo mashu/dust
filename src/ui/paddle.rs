@@ -26,7 +26,7 @@ use crate::ui::widgets::{INPUT_METHOD_KEY_CODE, TOUCH_BUILD, control_id, key_cod
 
 mod midi;
 
-pub use midi::MidiControls;
+pub use midi::{MidiControls, PaddleChip};
 
 /// How many decoded characters the practice pad keeps: about a line's worth.
 const HEARD_KEEP: usize = 32;

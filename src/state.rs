@@ -24,7 +24,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use cw_core::{
-    ContestView, GroupSession, Lesson, QsoKind, Sampler, SamplerPrior, SessionResult,
+    Asking, ContestView, GroupSession, Lesson, QsoKind, Sampler, SamplerPrior, SessionResult,
     SettingsSection, TrainingSettings,
 };
 use dioxus::core::spawn_forever;
@@ -99,6 +99,34 @@ impl Screen {
             Self::Sending => "sending",
         }
     }
+}
+
+/// Where the sending practice leads to for a look, and back from: the screen
+/// opens on what was asked for, with a way back on it ([`AppCtx::look_at`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aside {
+    /// The paddles, on Settings.
+    Paddles,
+    /// How sending has gone, on Stats.
+    HowYouSend,
+}
+
+impl Aside {
+    pub fn screen(self) -> Screen {
+        match self {
+            Self::Paddles => Screen::Settings,
+            Self::HowYouSend => Screen::Stats,
+        }
+    }
+}
+
+/// What the sending practice asks for, as the learner chose it last: there
+/// again when they are back on it, for as long as the app is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SendingChoice {
+    /// Of every character, rather than the learner's own.
+    pub every: bool,
+    pub asking: Asking,
 }
 
 /// The guided setup (src/ui/tour.rs): which guide, the step on screen, and
@@ -223,6 +251,11 @@ pub struct AppCtx {
     pub lesson: Signal<Option<Lesson>>,
     /// The screen the lesson was opened from, and leads back to.
     pub lesson_from: Signal<Screen>,
+    /// The screen up was opened from the sending practice for a look, and
+    /// leads back to it.
+    pub aside: Signal<Option<Aside>>,
+    /// What the sending practice asks for.
+    pub sending: Signal<SendingChoice>,
     /// The learner has put practice back on its standard settings after a
     /// lesson had it start from there: no lesson does so again until the
     /// next launch.
@@ -367,6 +400,11 @@ impl AppCtx {
                 result: Signal::new(None),
                 auto_message: Signal::new(None),
                 lesson_from: Signal::new(Screen::Home),
+                aside: Signal::new(None),
+                sending: Signal::new(SendingChoice {
+                    every: false,
+                    asking: Asking::Mixed,
+                }),
                 toasts: Toasts::new(),
                 preview: Signal::new(Preview::Idle),
                 stream_heard: Signal::new(Vec::new()),
@@ -2761,7 +2799,19 @@ impl AppCtx {
         self.dialogue.set(None);
         self.overheard.set(None);
         self.lesson.set(None);
+        self.aside.set(None);
         self.screen.set(to);
+    }
+
+    /// Open what the sending practice leads to, with a way back to it.
+    pub fn look_at(mut self, aside: Aside) {
+        self.go_to(aside.screen());
+        self.aside.set(Some(aside));
+    }
+
+    /// Whether the screen up leads back to the sending practice.
+    pub fn is_aside(self) -> bool {
+        (self.aside)().map(Aside::screen) == Some((self.screen)())
     }
 }
 

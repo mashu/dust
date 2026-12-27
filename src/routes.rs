@@ -8,8 +8,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use cw_core::{
-    CharSetMode, Missed, QsoChoice, QsoKind, RagchewLength, SessionEvent, TrainingSettings,
-    compute_char_pool, to_meet,
+    CharSetMode, Missed, QsoChoice, QsoKind, RagchewLength, SendingRecord, SessionEvent,
+    TrainingSettings, compute_char_pool, to_meet,
 };
 use dioxus::prelude::*;
 
@@ -22,7 +22,7 @@ use crate::persist::record::RecordId;
 use crate::playback;
 use crate::session_runtime::{resume_session, send_event, start_session};
 use crate::state::SyncStatus;
-use crate::state::{AppCtx, Finished, Preview, Screen, TypedAnswer};
+use crate::state::{AppCtx, Aside, Finished, Preview, Screen, TypedAnswer};
 use crate::time::{mono_ms, sleep_ms};
 use crate::ui::backup::Backups;
 use crate::ui::contest::ContestRunView;
@@ -34,7 +34,7 @@ use crate::ui::listen::ListenView;
 use crate::ui::results::ResultsView;
 use crate::ui::sending::SendingRoute;
 use crate::ui::settings::SettingsView;
-use crate::ui::stats::StatsView;
+use crate::ui::stats::{StatsTab, StatsView};
 use crate::ui::sync::SyncView;
 use crate::ui::today::use_today;
 use crate::ui::tour;
@@ -171,6 +171,7 @@ fn SettingsRoute() -> Element {
             hearing: preview.is_qsos(),
             dialogue: ctx.dialogue.read().clone(),
             on_hear_qsos,
+            for_paddles: *ctx.aside.peek() == Some(Aside::Paddles),
         }
     }
 }
@@ -334,8 +335,14 @@ fn StatsRoute() -> Element {
     // ones, is drawn again only for what it shows.
     let on_save = use_callback(move |()| ctx.save_backup());
     let sync = use_sync_view(ctx, today());
+    let sending = use_hook(move || Rc::new(crate::ui::sending::kept(ctx)));
     rsx! {
         StatsView {
+            opens_at: match *ctx.aside.peek() {
+                Some(Aside::HowYouSend) => StatsTab::Sending,
+                _ => StatsTab::Overview,
+            },
+            sending: SendingRecord::clone(&sending),
             settings: ctx.settings.read().clone(),
             sessions: history(),
             today: today(),

@@ -1,30 +1,28 @@
 //! The sending practice's screen, and the way in to it: a character or a
 //! group asked for at a time, and what was keyed shown with it. A character
 //! is shown with how it is sent; a group is for the hand that knows, and
-//! shows it only of one that went wrong. How sending has gone is under it
-//! ([`progress`]).
+//! shows it only of one that went wrong. How sending has gone is on Stats
+//! ([`SendingProgress`]) and the paddles are set on Settings, each a press
+//! away and back.
 
 use cw_core::{
-    Asking, Compared, KeyerMode, LEFT_OUT, SENDING_PAUSE_MAX_SEC, Sending, SendingRecord,
-    SplitMix64, UNREADABLE, WPM_MAX, WPM_MIN, Went, compute_char_pool, morse_for,
-    sendable_characters,
+    Asking, Compared, KeyerMode, LEFT_OUT, Sending, SendingRecord, SplitMix64, UNREADABLE, Went,
+    compute_char_pool, morse_for, sendable_characters,
 };
 use dioxus::prelude::*;
 
 use crate::page_hidden::SENDING_HIDDEN;
 use crate::playback::start_sending_sample;
 use crate::routes::use_preview_stop_when_hidden;
-use crate::state::{AppCtx, Screen};
+use crate::state::{AppCtx, Aside, Screen, SendingChoice};
 use crate::time::{seed_rng, sleep_ms};
 use crate::ui::listen::{MorseBars, chip_id, spoken};
-use crate::ui::paddle::{Elements, MidiControls, NoSidetone, PaddleKeys, paddle_hint};
-use crate::ui::widgets::{
-    CardHead, Icon, IconName, NumberField, Seg, control_id, html_bool, pretty_number,
-};
+use crate::ui::paddle::{Elements, NoSidetone, PaddleChip, PaddleKeys};
+use crate::ui::widgets::{CardHead, Icon, IconName, Seg, control_id, html_bool, pretty_number};
 
 mod progress;
 
-use progress::SendingProgress;
+pub use progress::SendingProgress;
 
 /// The way in to the sending practice from another screen.
 #[component]
@@ -59,7 +57,7 @@ fn pool(ctx: AppCtx, every: bool) -> Vec<char> {
 }
 
 /// How sending has gone, as this device keeps it.
-fn kept(ctx: AppCtx) -> SendingRecord {
+pub fn kept(ctx: AppCtx) -> SendingRecord {
     let kept = ctx.app().store.load_sending();
     kept.map_or_else(SendingRecord::default, |raw| SendingRecord::read(&raw))
 }
@@ -83,7 +81,8 @@ fn keep(ctx: AppCtx, practice: &mut Sending) {
 pub fn SendingRoute() -> Element {
     let ctx = use_context::<AppCtx>();
     let keys = use_context::<PaddleKeys>();
-    let mut every = use_signal(|| false);
+    let mut choice = ctx.sending;
+    let every = choice.read().every;
     let mut rng = use_hook(|| CopyValue::new(SplitMix64::new(seed_rng())));
     let mut practice = use_signal(move || {
         keys.clear_elements();
@@ -92,7 +91,11 @@ pub fn SendingRoute() -> Element {
             let curriculum = &ctx.settings.peek().curriculum;
             (curriculum.min_group_size, curriculum.max_group_size)
         };
-        Sending::new(&pool(ctx, false), sizes, kept(ctx), &mut *rng.write())
+        let SendingChoice { every, asking } = *choice.peek();
+        let mut rng = rng.write();
+        let mut practice = Sending::new(&pool(ctx, every), sizes, kept(ctx), &mut *rng);
+        practice.ask_for(asking, &mut *rng);
+        practice
     });
     // Counts what was asked for, and each letter a wait follows, so that the
     // wait ends what it was for and nothing since.
@@ -102,6 +105,7 @@ pub fn SendingRoute() -> Element {
         keys.stop();
         keys.clear_elements();
         change(&mut practice.write(), &mut rng.write());
+        choice.write().asking = practice.peek().asking();
     };
     // What plays is not what is keyed: it stops as the first element comes.
     let elements = keys.elements();
@@ -153,26 +157,23 @@ pub fn SendingRoute() -> Element {
     use_preview_stop_when_hidden(ctx, SENDING_HIDDEN);
     let settings = ctx.settings.read();
     // Nothing to choose between once every character is the learner's.
-    let choice = pool(ctx, false).len() < sendable_characters().len();
-    let mut own = ctx.settings;
+    let some = pool(ctx, false).len() < sendable_characters().len();
     rsx! {
         SendingView {
             practice: practice(),
             elements: elements(),
-            every: choice.then_some(every()),
+            every: some.then_some(every),
             mode: settings.playback.keyer_mode,
             wpm: settings.playback.keyer_wpm,
-            pause_sec: settings.playback.sending_pause_sec,
             on_every: move |all| {
-                every.set(all);
+                choice.write().every = all;
                 let pool = pool(ctx, all);
                 ask(&mut |practice, rng| practice.set_pool(&pool, rng));
             },
             on_ask: move |asking| ask(&mut |practice, rng| practice.ask_for(asking, rng)),
             on_next: move |()| ask(&mut |practice, rng| practice.next(rng)),
             on_hear: move |()| start_sending_sample(ctx, practice.peek().asked().iter().collect()),
-            on_wpm: move |wpm| own.write().playback.keyer_wpm = wpm,
-            on_pause: move |sec| own.write().playback.sending_pause_sec = sec,
+            on_look: move |aside| ctx.look_at(aside),
             on_back: move |()| ctx.go_to(Screen::Home),
         }
     }
@@ -253,13 +254,11 @@ pub fn SendingView(
     every: Option<bool>,
     mode: KeyerMode,
     wpm: f64,
-    pause_sec: f64,
     on_every: EventHandler<bool>,
     on_ask: EventHandler<Asking>,
     on_next: EventHandler<()>,
     on_hear: EventHandler<()>,
-    on_wpm: EventHandler<f64>,
-    on_pause: EventHandler<f64>,
+    on_look: EventHandler<Aside>,
     on_back: EventHandler<()>,
 ) -> Element {
     let asking = practice.asking();
@@ -425,35 +424,20 @@ pub fn SendingView(
                     "Skip"
                 }
             }
-            SendingProgress { record: practice.record().clone() }
-            div { class: "card sending-key",
-                CardHead {
-                    icon: IconName::Sliders,
-                    title: "Key and pace",
-                    note: paddle_hint(mode),
-                }
-                div { class: "sending-pace",
-                    NumberField {
-                        label: "Key speed",
-                        value: wpm,
-                        min: WPM_MIN,
-                        max: WPM_MAX,
-                        step: 1.0,
-                        unit: "WPM",
-                        onchange: move |wpm| on_wpm.call(wpm),
-                    }
-                    NumberField {
-                        label: "Pause before the next",
-                        value: pause_sec,
-                        min: 0.0,
-                        max: SENDING_PAUSE_MAX_SEC,
-                        step: 0.1,
-                        unit: "sec",
-                        onchange: move |sec| on_pause.call(sec),
+            NoSidetone {}
+            div { class: "sending-ways",
+                PaddleChip { mode, onclick: move |()| on_look.call(Aside::Paddles) }
+                button {
+                    id: control_id("btn", "how you send"),
+                    class: "link-toggle",
+                    onclick: move |_| on_look.call(Aside::HowYouSend),
+                    Icon { name: IconName::Chart }
+                    if let Some(right) = practice.record().right_pct() {
+                        "How you send · {right.round()}%"
+                    } else {
+                        "How you send"
                     }
                 }
-                NoSidetone {}
-                MidiControls {}
             }
         }
     }
@@ -752,34 +736,66 @@ mod tests {
         });
     }
 
-    /// How sending goes shows as it goes, the first try at each counting;
-    /// and it is there the next time, with what went wrong asked for more.
+    /// How sending goes shows as it goes, the first try at each counting,
+    /// and the whole of it is on Stats, a press away and back to the groups
+    /// that were being sent; and it is there the next time.
     #[test]
     fn how_sending_went_is_kept() {
         run(|| async {
             let (mut ui, pair) = practising_pairs().await;
-            assert!(ui.has("Send a few characters"), "{}", ui.html());
             for keyed in [".", morse_for(pair[1]).expect("a pattern")] {
                 key(&mut ui, keyed).await;
             }
-            assert!(ui.has("Send a few characters"), "not over yet");
+            assert!(!ui.has("How you send ·"), "not over yet");
             ui.advance(4 * DIT_MS + 20).await;
-            let shown = |ui: &Ui| {
-                assert!(ui.has("0 of 1"), "{}", ui.html());
-                assert!(ui.has("came out as E once"), "{}", ui.html());
-            };
-            shown(&ui);
+            assert!(ui.has("How you send · 50%"), "{}", ui.html());
             for ch in pair {
                 key(&mut ui, morse_for(ch).expect("a pattern")).await;
             }
             assert!(ui.has("Right, at "), "{}", ui.html());
-            shown(&ui);
             let kept = ui.store.load_sending().expect("kept");
             let letters = SendingRecord::read(&kept).letters();
             assert_eq!(letters.iter().map(|letter| letter.total).sum::<u32>(), 2);
-            ui.click("btn-sending-back");
-            ui.click("btn-practise-sending");
+            let shown = |ui: &Ui| {
+                assert_eq!(ui.screen(), "stats");
+                assert!(ui.has("0 of 1"), "{}", ui.html());
+                assert!(ui.has("came out as E once"), "{}", ui.html());
+            };
+            ui.click("btn-how-you-send");
             shown(&ui);
+            ui.click("btn-back-to-sending");
+            assert_eq!(ui.screen(), "sending");
+            assert_eq!(asked_group(&ui).len(), 2, "groups still: {}", ui.html());
+            assert!(ui.has("How you send · 50%"), "{}", ui.html());
+            // Stats opened for itself leads back nowhere.
+            ui.click("nav-stats");
+            assert!(!ui.has("btn-back-to-sending") && !ui.has("0 of 1"));
+            ui.click("seg-sending");
+            shown(&ui);
+        });
+    }
+
+    /// The paddles are set on Settings, unfolded there and at the head of
+    /// the window, with the way back in reach; the chip says how they stand.
+    #[test]
+    fn the_paddles_are_a_press_away_and_back() {
+        run(|| async {
+            let (mut ui, _recorder) = practising(settings()).await;
+            assert!(ui.has("MIDI paddle connected"), "{}", ui.html());
+            ui.click("chip-k");
+            ui.click("btn-paddle-settings");
+            assert_eq!(ui.screen(), "settings");
+            assert!(ui.has("switch-midi-paddle"), "unfolded: {}", ui.html());
+            let at = ui.take_scroll_to();
+            assert_eq!(at.as_deref(), Some("disclosure-key-and-paddles"));
+            ui.commit("switch-midi-paddle", "false");
+            ui.click("btn-back-to-sending");
+            assert_eq!(ui.screen(), "sending");
+            assert_eq!(asked(&ui), 'K', "still the one picked");
+            assert!(ui.has("Paddles: [ and ]"), "{}", ui.html());
+            ui.click("nav-settings");
+            assert!(!ui.has("btn-back-to-sending") && !ui.has("switch-midi-paddle"));
+            assert_eq!(ui.take_scroll_to(), None);
         });
     }
 
@@ -793,9 +809,9 @@ mod tests {
             ui.store.save_sending(elsewhere);
             let pattern = morse_for(asked(&ui)).expect("a pattern");
             key(&mut ui, pattern).await;
-            assert!(ui.has("came out as Y 3 times"), "{}", ui.html());
-            let kept = ui.store.load_sending().expect("kept");
-            assert_eq!(SendingRecord::read(&kept).letters().len(), 2);
+            let kept = SendingRecord::read(&ui.store.load_sending().expect("kept"));
+            assert_eq!(kept.letters().len(), 2);
+            assert_eq!(kept.came_out('Q'), Some(('Y', 3)));
         });
     }
 
@@ -829,9 +845,10 @@ mod tests {
     fn the_pause_before_the_next_can_be_set() {
         run(|| async {
             let (mut ui, _recorder) = practising(settings()).await;
-            ui.click("less-number-pause-before-the-next");
-            assert_eq!(ui.stored_settings().await.playback.sending_pause_sec, 0.2);
-            ui.commit("number-pause-before-the-next", "2");
+            ui.click("btn-paddle-settings");
+            ui.commit("number-pause-in-sending-practice", "2");
+            ui.click("btn-back-to-sending");
+            assert_eq!(ui.stored_settings().await.playback.sending_pause_sec, 2.0);
             let first = asked(&ui);
             key(&mut ui, morse_for(first).expect("a pattern")).await;
             ui.advance(1_700).await;
@@ -839,7 +856,10 @@ mod tests {
             ui.advance(300).await;
             let second = asked(&ui);
             assert_ne!(second, first);
-            ui.commit("number-pause-before-the-next", "0");
+            ui.click("btn-paddle-settings");
+            ui.commit("number-pause-in-sending-practice", "0");
+            ui.click("btn-back-to-sending");
+            let second = asked(&ui);
             key(&mut ui, morse_for(second).expect("a pattern")).await;
             assert_ne!(asked(&ui), second, "at once");
         });
