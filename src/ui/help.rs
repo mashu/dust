@@ -4,11 +4,12 @@
 
 use cw_core::{
     ALONG_FLOOR_MS, BOARD_MIN_GROUPS, BOARD_RUN_MIN_S, BUILDING_MIN_ACCURACY, CALLSIGN_TIER_MAX,
-    CALLSIGN_TIER_MIN, DROP_POINTS, EARLIER_TRIES, ENDURANCE_MIN_SESSIONS, FORM_SESSIONS,
-    GROUPS_A_STRETCH, HARD_PAIR_MIN_TRIES, KEEPING_UP_MS, MASTERED_MIN_ACCURACY,
-    MASTERED_MIN_ATTEMPTS, MINUTES_A_STRETCH, PER_SESSION_UP_TO, RATED_GROUP_CHARS,
-    REACTION_MIN_MS, RECENT_SESSIONS, RECENT_TRIES, RECOGNITION_MAX_MS, RECOGNITION_MIN_TRIES,
-    RECOGNITION_WINDOW, Ranking, RecognitionBands, tier_adds, tier_countries, tier_shape,
+    CALLSIGN_TIER_MIN, DROP_POINTS, EARLIER_TRIES, ENDURANCE_MIN_SESSIONS, ENOUGH_TRIES, FAIR_TRY,
+    FAR_BEHIND, FORM_SESSIONS, GROUPS_A_STRETCH, HARD_PAIR_MIN_TRIES, KEEPING_UP_MS,
+    KEEPS_UP_WITHIN, MASTERED_MIN_ACCURACY, MASTERED_MIN_ATTEMPTS, MINUTES_A_STRETCH,
+    PER_SESSION_UP_TO, RATED_GROUP_CHARS, REACTION_MIN_MS, RECENT_SESSIONS, RECENT_TRIES,
+    RECOGNITION_MAX_MS, RECOGNITION_MIN_TRIES, RECOGNITION_WINDOW, Ranking, RecognitionBands,
+    tier_adds, tier_countries, tier_shape,
 };
 use dioxus::prelude::*;
 
@@ -258,11 +259,11 @@ pub fn accuracy_over_time(pass: Option<f64>, grouped: bool) -> Element {
         if let Some(pass) = pass {
             dl { class: "help-terms",
                 dt { "The dashed green line" }
-                dd { "Your Auto level threshold, {percent(pass)}: a session over it counts towards the next level." }
+                dd { "Your Auto level threshold, {percent(pass)}: a session has to reach it to count towards the next level." }
             }
         } else {
             p {
-                "No threshold is marked: Auto level is off or never levels up, or an adaptive feature is on and judges sessions by more than this accuracy (Settings → Auto level)."
+                "No threshold is marked: Auto level is off or never levels up, or it judges sessions by more than this accuracy, as it does where your speeds vary, in Mixed, or with an adaptive feature on (Settings → Auto level)."
             }
         }
     }
@@ -597,21 +598,23 @@ pub fn auto_level() -> Element {
     rsx! {
         dl { class: "help-terms",
             dt { "Adjust the level for me" }
-            dd { "Moves your level, how many characters are in play, by how your sessions go. In Callsigns it moves the callsign tier, the shape of the calls, instead." }
+            dd { "Moves your level, how many characters are in play, by how your sessions go. A new character comes in once you copy the ones in play and the newest of them keeps up with the rest: within {KEEPS_UP_WITHIN * 100.0:.0} points of them over its latest {ENOUGH_TRIES} tries or more, in the same sessions at the same speeds. In Callsigns it moves the callsign tier, the shape of the calls, instead." }
+            dt { "When a character is set aside" }
+            dd { "A new character is missed at first, and gets {FAIR_TRY} tries. If it is then still more than {FAR_BEHIND * 100.0:.0} points behind the rest, it is set aside for now and comes back later. So is the newest where the characters before it are themselves far short of the threshold, as at a level set too high. One bad session takes nothing away." }
             dt { "Accuracy threshold" }
-            dd { "The share of characters right that counts a session as good. It is also the line What comes up next marks." }
+            dd { "The share of characters right that shows you copy the ones in play. Where your speeds are drawn from a range, it is held to the slower half of a session's groups: the faster half is there to stretch you, and says little of which characters you know. It is also the line What comes up next marks." }
             dt { "With Adapt group size to me" }
             dd {
                 "Groups are sent shorter until you copy them whole as often as Aim for asks, so the characters lost off the end of a group it can still shorten are left out: a session is judged on the characters you reached. A group with nothing typed counts as one character missed."
             }
             dt { "With Adapt speed to me" }
             dd {
-                "The speed is moved to keep your characters right at your aim, so in the middle of your speed range a session counts neither way. Once it comes at the top or the bottom of the range, where the speed can go no further, it is judged on the groups sent there, as a session at that one speed is: up at the threshold or better, down below it. Under Farnsworth the range runs from your slowest Character and Effective speed to your fastest. Set the top to the speed you are training for: a new character comes in once you copy the threshold there."
+                "The speed is moved to keep your characters right at your aim, so a new character comes in once the newest keeps up with the rest, at whatever speed that is. The threshold is asked for only at the bottom of your speed range, where the speed can go no lower. In Callsigns a session counts only at the top or the bottom of the range, judged on the groups sent there: up at the threshold or better, down below it. Under Farnsworth the range runs from your slowest Character and Effective speed to your fastest."
             }
             dt { "Sessions above to level up" }
-            dd { "How many good sessions it takes to unlock a new character, or a harder callsign tier. Zero never levels up." }
+            dd { "How many good sessions it takes to bring in a new character, or a harder callsign tier. Zero never levels up." }
             dt { "Sessions below to level down" }
-            dd { "How many sessions under the threshold it takes to set the newest character aside, or go back a callsign tier. Zero never levels down." }
+            dd { "How many sessions that find the newest character far behind it takes to set it aside, or, in Callsigns, how many under the threshold to go back a tier. Zero never levels down." }
         }
     }
 }

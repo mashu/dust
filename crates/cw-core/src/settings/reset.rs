@@ -92,6 +92,7 @@ impl TrainingSettings {
                 self.playback.link_group_repeat = p.link_group_repeat;
                 self.playback.group_timeout = p.group_timeout;
                 self.playback.group_pause_sec = p.group_pause_sec;
+                self.playback.replay_missed = p.replay_missed;
                 self.playback.countdown_sec = p.countdown_sec;
                 self.playback.lock_input_during_group_playback = p.lock_input_during_group_playback;
                 // Chosen on the Listen screen, which has no card of its own:

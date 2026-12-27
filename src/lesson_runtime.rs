@@ -1,14 +1,17 @@
-//! Runs the first lesson ([`cw_core::Lesson`]): what a press does to it, and
-//! what is sent when.
+//! Runs a lesson ([`cw_core::Lesson`]): what a press does to it, and what is
+//! sent when.
 //!
 //! It plays as a preview does, not as a session: nothing it asks is timed,
-//! kept or counted, and the learner's settings are not used, their volume
-//! aside. Once it is over it leaves practice to start where it left off, for
-//! a learner who has not practised yet nor chosen otherwise.
+//! kept or counted. The first lesson leaves the learner's settings unused,
+//! their volume aside, and once it is over it leaves practice to start where
+//! it left off, for a learner who has not practised yet nor chosen
+//! otherwise. The later ones, on a character a level just brought in
+//! ([`meet`]) and on what a session missed ([`practise_missed`]), change
+//! nothing.
 
 use cw_core::{
-    LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonTask, SplitMix64, lesson_letters,
-    start_as_shipped, start_from_lesson,
+    LESSON_LETTERS_FIRST, LESSON_LETTERS_MAX, Lesson, LessonKind, LessonTask, Missed, SplitMix64,
+    lesson_letters, start_as_shipped, start_from_lesson, to_meet,
 };
 use dioxus::prelude::*;
 
@@ -33,12 +36,70 @@ pub fn open(ctx: AppCtx) {
     ctx.chose_a_start();
     let mut tour = ctx.tour;
     tour.set(None);
-    ctx.go_to(Screen::Lesson);
+    come_from(ctx, Screen::Home);
     start(ctx, LESSON_LETTERS_FIRST);
 }
 
-/// Start a lesson on the first `count` letters. Past the first two, only the
-/// last is new.
+/// On to the lesson's screen, which leads back to `from`.
+fn come_from(mut ctx: AppCtx, from: Screen) {
+    ctx.go_to(Screen::Lesson);
+    ctx.lesson_from.set(from);
+}
+
+/// Meet the character a level just brought in ([`to_meet`]): heard and
+/// named, told from what sounds like it, and copied in pairs, before it
+/// comes in a group. At the speed of the last session, which the next one
+/// will be near.
+pub fn meet(ctx: AppCtx) {
+    if ctx.session_running() {
+        return;
+    }
+    let (found, speed) = {
+        let sessions = ctx.sessions.peek();
+        let last = sessions.last();
+        (
+            to_meet(&ctx.settings.peek(), &sessions),
+            last.map(|last| (last.char_wpm, last.effective_wpm)),
+        )
+    };
+    let Some((character, known)) = found else {
+        return;
+    };
+    let from = *ctx.screen.peek();
+    come_from(ctx, from);
+    let mut rng = SplitMix64::new(seed_rng());
+    set(ctx, Lesson::meet(character, &known, speed, &mut rng));
+}
+
+/// Practise what the session just finished missed.
+pub fn practise_missed(ctx: AppCtx, missed: &Missed) {
+    if ctx.session_running() {
+        return;
+    }
+    let from = *ctx.screen.peek();
+    come_from(ctx, from);
+    set(
+        ctx,
+        Lesson::on_missed(missed, &mut SplitMix64::new(seed_rng())),
+    );
+}
+
+/// Leave the lesson for the screen it was opened from.
+pub fn leave(ctx: AppCtx) {
+    let from = *ctx.lesson_from.peek();
+    ctx.go_to(from);
+}
+
+/// Put `new` on the screen, and send what it asks first: from the press
+/// itself, as a browser lets sound start only in one.
+fn set(ctx: AppCtx, new: Lesson) {
+    let mut lesson = ctx.lesson;
+    lesson.set(Some(new));
+    send(ctx, BEFORE_SEND_MS);
+}
+
+/// Start a first lesson on the first `count` letters. Past the first two,
+/// only the last is new.
 fn start(ctx: AppCtx, count: usize) {
     let letters = lesson_letters(&ctx.settings.peek(), count);
     let mut rng = SplitMix64::new(seed_rng());
@@ -47,10 +108,7 @@ fn start(ctx: AppCtx, count: usize) {
     } else {
         Lesson::first(&letters, &mut rng)
     };
-    let mut lesson = ctx.lesson;
-    lesson.set(Some(new));
-    // From the press itself, as a browser lets sound start only in one.
-    send(ctx, BEFORE_SEND_MS);
+    set(ctx, new);
 }
 
 /// How many letters the lesson on screen is on.
@@ -64,14 +122,19 @@ fn count(ctx: AppCtx) -> usize {
 /// The lesson over again, on the same letters: the same tasks, in another
 /// order.
 pub fn again(ctx: AppCtx) {
-    start(ctx, count(ctx));
+    let over = ctx.lesson.peek().clone();
+    if let Some(over) = over {
+        set(ctx, over.again(&mut SplitMix64::new(seed_rng())));
+    }
 }
 
-/// The letter a lesson after this one adds, while there is one to add.
+/// The letter a first lesson after this one adds, while there is one to
+/// add.
 pub fn letter_to_add(ctx: AppCtx) -> Option<char> {
     let lesson = ctx.lesson.read();
-    let count = lesson.as_ref()?.letters().len();
-    if count >= LESSON_LETTERS_MAX {
+    let lesson = lesson.as_ref()?;
+    let count = lesson.letters().len();
+    if lesson.kind() != LessonKind::First || count >= LESSON_LETTERS_MAX {
         return None;
     }
     lesson_letters(&ctx.settings.read(), count + 1)
@@ -134,10 +197,16 @@ fn ease_practice(ctx: AppCtx) {
     }
     let letters = {
         let lesson = ctx.lesson.peek();
-        lesson.as_ref().map(|on| on.letters().to_vec())
+        lesson
+            .as_ref()
+            .filter(|on| on.kind() == LessonKind::First)
+            .map(|on| on.letters().to_vec())
+    };
+    let Some(letters) = letters else {
+        return;
     };
     let mut start = ctx.settings.peek().clone();
-    if start_from_lesson(&mut start, &letters.unwrap_or_default()) {
+    if start_from_lesson(&mut start, &letters) {
         let mut settings = ctx.settings;
         settings.set(start);
     }

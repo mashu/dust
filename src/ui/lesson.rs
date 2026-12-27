@@ -1,11 +1,12 @@
-//! The first lesson's screen, the ways in to it, and what a first launch
-//! asks: whether the learner is new to Morse.
+//! The lessons' screen, the ways in to it, and what a first launch asks:
+//! whether the learner is new to Morse.
 
-use cw_core::{Lesson, LessonTask, morse_for};
+use cw_core::{Lesson, LessonKind, LessonTask, Missed, morse_for};
 use dioxus::prelude::*;
 
 use crate::page::{Caret, focus_by_id};
 use crate::ui::listen::{MorseBars, spoken};
+use crate::ui::training::char_name;
 use crate::ui::widgets::{
     CardHead, GroupResultRow, Icon, IconName, ProgressHeader, ScoreRing, StatusDot, control_id,
     html_bool,
@@ -84,6 +85,77 @@ pub fn LessonCard(on_lesson: EventHandler<()>) -> Element {
     }
 }
 
+/// The way in to the character a level just brought in: on the results of
+/// the session that earned it, and on Home until it has been practised.
+#[component]
+pub fn MeetCard(character: char, on_meet: EventHandler<()>) -> Element {
+    rsx! {
+        div { class: "card lesson-way-in",
+            CardHead {
+                icon: IconName::Sparkle,
+                title: "New: {character}",
+                note: "Hear it by itself and tell it from the others, before it comes in a group.",
+                button {
+                    id: control_id("btn", "meet"),
+                    class: "btn btn-primary btn-sm",
+                    onclick: move |_| on_meet.call(()),
+                    Icon { name: IconName::Play }
+                    "Meet {character}"
+                }
+            }
+        }
+    }
+}
+
+/// The way in, from a session's results, to what it missed.
+#[component]
+pub fn MissedCard(missed: Missed, on_missed: EventHandler<Missed>) -> Element {
+    let note = missed_note(&missed);
+    // Copied right throughout, it is the slow ones that are left.
+    let title = if missed.missed.is_empty() {
+        "Practise what was slow"
+    } else {
+        "Practise what I missed"
+    };
+    rsx! {
+        div { class: "card lesson-way-in",
+            CardHead {
+                icon: IconName::Letters,
+                title,
+                note,
+                button {
+                    id: control_id("btn", "practise missed"),
+                    class: "btn btn-secondary btn-sm",
+                    onclick: move |_| on_missed.call(missed.clone()),
+                    Icon { name: IconName::Play }
+                    "Start"
+                }
+            }
+        }
+    }
+}
+
+/// What the lesson on what was missed is about: "S and U, beside H and V. A
+/// few minutes, not scored."
+fn missed_note(missed: &Missed) -> String {
+    let slow = match missed.slow.as_slice() {
+        [] => String::new(),
+        slow if missed.missed.is_empty() => format!("{}, slow to come", named(slow)),
+        slow => format!(", and {}, slow to come", named(slow)),
+    };
+    let beside = if missed.beside.is_empty() {
+        String::new()
+    } else {
+        format!(", beside {}", named(&missed.beside))
+    };
+    let about = if missed.missed.is_empty() {
+        String::new()
+    } else {
+        named(&missed.missed)
+    };
+    format!("{about}{slow}{beside}. A few minutes, not scored.")
+}
+
 /// `letters` as a sentence says them: "K and M", "K, M and U".
 fn named(letters: &[char]) -> String {
     let names: Vec<String> = letters.iter().map(char::to_string).collect();
@@ -99,10 +171,15 @@ fn sounds(letter: char) -> String {
 }
 
 /// The part of the lesson `task` is in, over the bar.
-fn part(task: &LessonTask) -> &'static str {
+fn part(kind: LessonKind, task: &LessonTask) -> &'static str {
     match task {
-        LessonTask::Meet(_) => "New letters",
-        LessonTask::Tell(_) => "Which letter?",
+        LessonTask::Meet(_) => match kind {
+            LessonKind::First => "New letters",
+            LessonKind::Meet(_) => "New character",
+            LessonKind::Missed => "Hear it again",
+        },
+        LessonTask::Tell(_) if kind == LessonKind::First => "Which letter?",
+        LessonTask::Tell(_) => "Which was it?",
         LessonTask::Copy(group) if group.len() == 2 => "Two together",
         LessonTask::Copy(_) => "Three together",
     }
@@ -120,7 +197,12 @@ fn says(lesson: &Lesson, task: &LessonTask) -> String {
         }
         (LessonTask::Copy(group), None) => {
             let count = if group.len() == 2 { "two" } else { "three" };
-            format!("Press the {count} letters you hear.")
+            let what = if lesson.letters().iter().all(char::is_ascii_alphabetic) {
+                "letters"
+            } else {
+                "characters"
+            };
+            format!("Press the {count} {what} you hear.")
         }
         (LessonTask::Tell(letter), Some(true)) => format!("Right, that was {letter}."),
         (LessonTask::Copy(_), Some(true)) => "Right.".to_string(),
@@ -136,8 +218,30 @@ fn either(letters: &[char]) -> String {
 /// What a finished lesson comes to, and what to do next.
 fn verdict(lesson: &Lesson, adds: Option<char>) -> String {
     let letters = named(lesson.letters());
+    let well = lesson.went_well();
+    match (lesson.kind(), well) {
+        (LessonKind::First, _) => {}
+        (LessonKind::Meet(new), true) => {
+            return format!(
+                "You can tell {new} from the rest. It comes in your groups from here on."
+            );
+        }
+        (LessonKind::Meet(new), false) => {
+            return format!(
+                "A new sound takes a while. Go round again, or train: {new} gets plenty of tries before it counts against you."
+            );
+        }
+        (LessonKind::Missed, true) => {
+            return "Those came through this time. Train again to hear them in full groups."
+                .to_string();
+        }
+        (LessonKind::Missed, false) => {
+            return "Not steady yet. Go round again, or train: what you miss comes round more often."
+                .to_string();
+        }
+    }
     match adds {
-        _ if !lesson.went_well() => format!(
+        _ if !well => format!(
             "The first letters are the hardest. Go round again until {letters} come without thinking."
         ),
         Some(next) => {
@@ -168,7 +272,15 @@ pub fn LessonView(
     on_add: EventHandler<()>,
     on_standard: EventHandler<()>,
     on_leave: EventHandler<()>,
+    /// Start a session, where a lesson that came of practice is over.
+    #[props(default)]
+    on_train: EventHandler<()>,
 ) -> Element {
+    let title = match lesson.kind() {
+        LessonKind::First => "First lesson".to_string(),
+        LessonKind::Meet(character) => format!("Meet {character}"),
+        LessonKind::Missed => "What you missed".to_string(),
+    };
     // Where the cursor goes as the lesson goes on: to Next while there is
     // only that to press, so Enter goes on, and otherwise to the lesson
     // itself, so that letters typed on a keyboard reach it. A button pressed
@@ -205,7 +317,7 @@ pub fn LessonView(
                 }
             },
             header { class: "row-between",
-                h2 { class: "page-title", "First lesson" }
+                h2 { class: "page-title", "{title}" }
                 button {
                     id: control_id("btn", "leave lesson"),
                     class: "btn btn-secondary btn-sm",
@@ -217,7 +329,16 @@ pub fn LessonView(
             if let Some(task) = lesson.task().cloned() {
                 TaskCard { lesson, task, sounding, on_letter, on_delete, on_hear, on_next }
             } else {
-                ResultCard { lesson, adds, starts_on, on_again, on_add, on_standard, on_leave }
+                ResultCard {
+                    lesson,
+                    adds,
+                    starts_on,
+                    on_again,
+                    on_add,
+                    on_standard,
+                    on_leave,
+                    on_train,
+                }
             }
         }
     }
@@ -259,7 +380,7 @@ fn TaskCard(
     let copies = matches!(task, LessonTask::Copy(_));
     rsx! {
         ProgressHeader {
-            status: part(&task),
+            status: part(lesson.kind(), &task),
             dot,
             figure: format!("{place} / {of}"),
             pct: lesson.percent_done(),
@@ -286,9 +407,10 @@ fn TaskCard(
                 for letter in lesson.letters().iter().copied() {
                     button {
                         key: "{letter}",
-                        id: control_id("lesson-key", &letter.to_string()),
+                        id: control_id("lesson-key", &char_name(letter)),
                         class: "lesson-key",
                         r#type: "button",
+                        aria_label: char_name(letter),
                         disabled: html_bool(!open),
                         onclick: move |_| on_letter.call(letter),
                         "{letter}"
@@ -382,7 +504,9 @@ fn ResultCard(
     on_add: EventHandler<()>,
     on_standard: EventHandler<()>,
     on_leave: EventHandler<()>,
+    on_train: EventHandler<()>,
 ) -> Element {
+    let first = lesson.kind() == LessonKind::First;
     let (right, of) = (lesson.right(), lesson.copied().len());
     let went_well = lesson.went_well();
     let adding = adds.is_some();
@@ -432,16 +556,28 @@ fn ResultCard(
                     "Add a letter"
                 }
             }
-            button {
-                id: control_id("btn", "practice"),
-                class: look(went_well && !adding),
-                onclick: move |_| on_leave.call(()),
-                Icon { name: IconName::Signal }
-                "Practice"
+            if first {
+                button {
+                    id: control_id("btn", "practice"),
+                    class: look(went_well && !adding),
+                    onclick: move |_| on_leave.call(()),
+                    Icon { name: IconName::Signal }
+                    "Practice"
+                }
+            } else {
+                button {
+                    id: control_id("btn", "start training"),
+                    class: look(went_well),
+                    onclick: move |_| on_train.call(()),
+                    Icon { name: IconName::Signal }
+                    "Start training"
+                }
             }
         }
         // What practice is like from here, by the button that leads there.
-        if let Some(letters) = starts_on {
+        if !first {
+            p { class: "muted hint", "Nothing here is scored or kept." }
+        } else if let Some(letters) = starts_on {
             div { class: "lesson-start",
                 p { id: "lesson-start", class: "muted hint",
                     "Practice now starts from here: {named(&letters)}, two at a time, slow and without noise. More speed and band noise are in Settings, for later."
@@ -473,15 +609,15 @@ fn ResultCard(
 mod tests {
     use std::rc::Rc;
 
-    use cw_core::{CharSetMode, LessonTask, TrainingSettings, morse_for};
+    use cw_core::{CharSetMode, LessonTask, Missed, TrainingSettings, morse_for};
     use dioxus::prelude::{Code, Key, Modifiers, ReadableExt};
 
-    use super::{named, sounds};
+    use super::{missed_note, named, sounds};
     use crate::audio::fake::{Behaviour, Call, Recorder};
     use crate::lesson_runtime::{BEFORE_SEND_MS, RIGHT_SHOWS_MS};
     use crate::persist::Store;
     use crate::persist::memory::MemoryStore;
-    use crate::testing::{Ui, run, stored_session};
+    use crate::testing::{Ui, run, stored_session, test_settings, whole_session};
 
     /// Long enough for the longest of a lesson's sends to be heard out.
     const HEARD_OUT_MS: u64 = 12_000;
@@ -544,6 +680,100 @@ mod tests {
         while task(ui).is_some() {
             answer(ui, true).await;
         }
+    }
+
+    /// A character a level has just brought in is offered on Home by name,
+    /// heard and shown before anything is asked of it, and practice starts
+    /// from the end of it. Once a session has had it in play it is new no
+    /// more.
+    #[test]
+    fn a_character_a_level_brought_in_is_met_before_it_comes_in_a_group() {
+        run(|| async {
+            let mut settings = test_settings();
+            let before = whole_session(&settings, "2026-09-01", 12);
+            settings.curriculum.level = 2;
+            let (mut ui, recorder) =
+                Ui::app_with_history(settings.clone(), std::slice::from_ref(&before));
+            assert!(ui.has("New: U"), "{}", ui.html());
+            ui.click("btn-meet");
+            assert_eq!(ui.screen(), "lesson");
+            assert!(ui.has("New character"), "{}", ui.html());
+            assert_eq!(task(&mut ui), Some(LessonTask::Meet('U')));
+            assert!(ui.has("di di dah"));
+            heard_out(&mut ui).await;
+            assert_eq!(recorder.texts(), ["U"]);
+            finish(&mut ui).await;
+            assert!(ui.has("You can tell U from the rest"), "{}", ui.html());
+            assert!(!ui.shows("btn-add-a-letter"));
+            assert!(ui.store.load_sessions().len() == 1, "nothing of it is kept");
+            ui.click("btn-start-training");
+            assert_eq!(ui.screen(), "training");
+
+            let after = whole_session(&settings, "2026-09-02", 12);
+            let (ui, _recorder) = Ui::app_with_history(settings, &[before, after]);
+            assert!(!ui.has("New: U"), "{}", ui.html());
+        });
+    }
+
+    /// What a session missed can be practised from its results, beside what
+    /// it was taken for, and Back leads to those results again. A session
+    /// copied whole offers nothing of the kind.
+    #[test]
+    fn what_a_session_missed_is_practised_from_its_results() {
+        for missed in [true, false] {
+            run(|| async move {
+                let (mut ui, recorder) = Ui::app_with_settings(test_settings());
+                ui.click("btn-start-training");
+                for index in 0..2 {
+                    assert!(ui.run_until(5_000, |ui| ui.has("Your turn")).await);
+                    let sent = recorder.texts().last().cloned().expect("a group");
+                    let typed: String = sent
+                        .chars()
+                        .map(|ch| if missed && ch == 'K' { 'M' } else { ch })
+                        .collect();
+                    let field = format!("group-input-{index}");
+                    ui.type_into(&field, &typed);
+                    ui.press_enter(&field);
+                }
+                assert!(ui.run_until(5_000, |ui| ui.has("Session complete")).await);
+                let sent = recorder.texts().concat();
+                let offers = missed && sent.contains('K');
+                assert_eq!(ui.has("Practise what I missed"), offers, "{}", ui.html());
+                if !offers {
+                    return;
+                }
+                assert!(ui.has("K, beside M. A few minutes, not scored."));
+                ui.click("btn-practise-missed");
+                assert_eq!(ui.screen(), "lesson");
+                assert_eq!(task(&mut ui), Some(LessonTask::Meet('K')));
+                ui.click("btn-leave-lesson");
+                assert_eq!(ui.screen(), "results");
+                ui.click("btn-practise-missed");
+                finish(&mut ui).await;
+                assert!(ui.has("Those came through this time."), "{}", ui.html());
+                assert_eq!(ui.store.load_sessions().len(), 1, "nothing of it is kept");
+            });
+        }
+    }
+
+    #[test]
+    fn what_was_missed_is_named_and_what_was_slow_beside_it() {
+        let missed = |missed: &[char], slow: &[char]| {
+            missed_note(&Missed {
+                missed: missed.to_vec(),
+                slow: slow.to_vec(),
+                beside: vec!['H'],
+                speed: (20.0, 20.0),
+            })
+        };
+        assert_eq!(
+            missed(&['S', 'U'], &['5']),
+            "S and U, and 5, slow to come, beside H. A few minutes, not scored."
+        );
+        assert_eq!(
+            missed(&[], &['5']),
+            "5, slow to come, beside H. A few minutes, not scored."
+        );
     }
 
     /// The whole lesson, by the buttons alone: each letter shown and sent,

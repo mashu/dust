@@ -155,7 +155,7 @@ pub async fn keep_cut_off(ctx: AppCtx, cut: Vec<CutOff>) {
             continue;
         }
         let run = store.load_auto_counters(&CountersKey::of(&settings));
-        let done = complete_result(result, &settings, run);
+        let done = complete_result(result, &ctx.sessions.peek(), &settings, run);
         settle_level(ctx, &done.counters, done.change.as_ref());
     }
     let mut notices = ctx.notices;

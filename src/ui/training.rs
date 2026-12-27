@@ -38,6 +38,9 @@ pub fn TrainingProgress(
     focused: usize,
     total: usize,
     playing: bool,
+    /// The group just answered, with a mistake in it, is sent once more.
+    #[props(default)]
+    reviewing: bool,
     /// The box in focus is the one being answered ([`focused_box_open`]).
     open: bool,
     repeat_total: u32,
@@ -57,6 +60,8 @@ pub fn TrainingProgress(
         format!("Sending {send_index} of {repeat_total}")
     } else if playing {
         "Sending".to_string()
+    } else if reviewing {
+        "Once more".to_string()
     } else if open {
         "Your turn".to_string()
     } else {
@@ -65,7 +70,7 @@ pub fn TrainingProgress(
         // nobody's turn yet.
         "Next group…".to_string()
     };
-    let dot = if playing {
+    let dot = if playing || reviewing {
         StatusDot::Live
     } else if open && !paused {
         StatusDot::Ready
@@ -347,6 +352,9 @@ fn OpenCard(
     live: bool,
     send_badge: Option<String>,
     placeholder: &'static str,
+    /// Enter goes on from the missed group shown above, though the box
+    /// takes no typing yet.
+    goes_on: bool,
     draft: AnswerDraft,
     on_confirm: EventHandler<()>,
 ) -> Element {
@@ -373,6 +381,7 @@ fn OpenCard(
                 sent,
                 live,
                 placeholder,
+                goes_on,
                 draft,
                 on_confirm,
             }
@@ -381,19 +390,36 @@ fn OpenCard(
 }
 
 /// The group just answered, dimmed, above the open one: what was sent, what
-/// you copied, and whether it was right.
+/// you copied, and whether it was right. While a missed one is sent once
+/// more it stands out instead, with the way past it.
 #[component]
-fn PreviousCard(idx: usize, sent: String, received: String) -> Element {
+fn PreviousCard(
+    idx: usize,
+    sent: String,
+    received: String,
+    reviewing: bool,
+    on_go_on: EventHandler<()>,
+) -> Element {
     let received = received.trim().to_ascii_uppercase();
     let correct = received.eq_ignore_ascii_case(&sent);
     rsx! {
-        div { id: "group-card-{idx}", class: "group done",
+        div {
+            id: "group-card-{idx}",
+            class: if reviewing { "group done review" } else { "group done" },
             div { class: "row-between",
                 span { class: "badge", "{idx + 1}" }
                 div { class: "row", style: "gap: 0.4rem;",
                     span { class: "sent", "{sent}" }
                     span { class: if correct { "badge good" } else { "badge bad" },
                         Icon { name: if correct { IconName::Check } else { IconName::X } }
+                    }
+                    if reviewing {
+                        button {
+                            id: control_id("btn", "go on"),
+                            class: "btn btn-secondary btn-sm",
+                            onclick: move |_| on_go_on.call(()),
+                            "Go on"
+                        }
                     }
                 }
             }
@@ -423,6 +449,7 @@ fn AnswerBox(
     sent: String,
     live: bool,
     placeholder: &'static str,
+    goes_on: bool,
     draft: AnswerDraft,
     on_confirm: EventHandler<()>,
 ) -> Element {
@@ -458,6 +485,14 @@ fn AnswerBox(
             // them out of the box.
             onkeydown: move |e| {
                 if !live {
+                    // Enter goes on from a missed group being shown.
+                    if goes_on
+                        && e.key() == Key::Enter
+                        && !e.is_auto_repeating()
+                        && !input_method.has(&e)
+                    {
+                        on_confirm.call(());
+                    }
                     // Typing is turned away; a key that types nothing is
                     // the page's as ever, so the keyboard can still leave
                     // the box for the buttons.
@@ -566,16 +601,21 @@ fn group_rows() -> Vec<PadRow> {
 
 /// What a character key is called: its id, and what a screen reader says.
 fn pad_name(ch: char) -> (String, String) {
-    let word = match ch {
-        '/' => "slash",
-        ',' => "comma",
-        '.' => "period",
-        '?' => "question mark",
-        '=' => "equals",
-        '+' => "plus",
-        _ => return (control_id("key", &ch.to_string()), ch.to_string()),
-    };
-    (control_id("key", word), word.to_string())
+    let name = char_name(ch);
+    (control_id("key", &name), name)
+}
+
+/// What a character is called, aloud and in the page: a mark by its word.
+pub(crate) fn char_name(ch: char) -> String {
+    match ch {
+        '/' => "slash".to_string(),
+        ',' => "comma".to_string(),
+        '.' => "period".to_string(),
+        '?' => "question mark".to_string(),
+        '=' => "equals".to_string(),
+        '+' => "plus".to_string(),
+        _ => ch.to_string(),
+    }
 }
 
 /// What a key is called and shows: its id, what a screen reader says, what
@@ -731,6 +771,10 @@ pub fn TrainingView(
     confirmed: Vec<bool>,
     focused: usize,
     playing: bool,
+    /// The current group, answered with a mistake, is sent once more with
+    /// its answer shown.
+    #[props(default)]
+    reviewing: bool,
     locked: bool,
     repeat_total: u32,
     repeat_done: u32,
@@ -818,9 +862,14 @@ pub fn TrainingView(
     } else {
         "Waiting…"
     };
-    let previous = open
-        .checked_sub(1)
-        .filter(|&idx| confirmed.get(idx).copied().unwrap_or(false));
+    // The missed group being sent once more is shown there, the last one
+    // too, which has no group after it to stand above.
+    let previous = if reviewing {
+        Some(current)
+    } else {
+        open.checked_sub(1)
+            .filter(|&idx| confirmed.get(idx).copied().unwrap_or(false))
+    };
     let on_key = use_callback(move |pressed: PadKey| {
         let keyed = MonoMs(mono_ms());
         if !live {
@@ -864,6 +913,8 @@ pub fn TrainingView(
         "Listen — the box opens when it ends."
     } else if playing {
         "Listen, or type along."
+    } else if reviewing {
+        "Listen once more, with the answer shown."
     } else if live {
         "Type what you heard."
     } else {
@@ -912,6 +963,8 @@ pub fn TrainingView(
                                 idx,
                                 sent: groups.get(idx).cloned().unwrap_or_default(),
                                 received: inputs.get(idx).cloned().unwrap_or_default(),
+                                reviewing,
+                                on_go_on: on_confirm,
                             }
                         } else {
                             div { class: "group placeholder",
@@ -919,15 +972,22 @@ pub fn TrainingView(
                             }
                         }
                     }
-                    OpenCard {
-                        idx: open,
-                        sent: groups.get(open).cloned().unwrap_or_default(),
-                        live,
-                        send_badge: (playing && repeat_total > 1)
-                            .then(|| format!("Send {send_index}/{repeat_total}")),
-                        placeholder,
-                        draft,
-                        on_confirm,
+                    if reviewing && open == current {
+                        div { class: "group placeholder",
+                            span { class: "muted", "That was the last group." }
+                        }
+                    } else {
+                        OpenCard {
+                            idx: open,
+                            sent: groups.get(open).cloned().unwrap_or_default(),
+                            live,
+                            send_badge: (playing && repeat_total > 1)
+                                .then(|| format!("Send {send_index}/{repeat_total}")),
+                            placeholder,
+                            goes_on: reviewing,
+                            draft,
+                            on_confirm,
+                        }
                     }
                 }
             }
@@ -1104,6 +1164,54 @@ mod tests {
                 "{copy}"
             );
         });
+    }
+
+    /// A group with a mistake stays up with what was sent and is sent once
+    /// more before the next goes out, and Go on, or Enter, goes straight on
+    /// from it. The last group is no different, and the results follow.
+    #[test]
+    fn a_missed_group_is_shown_and_sent_once_more() {
+        for skipped in [None, Some("button"), Some("enter")] {
+            run(|| async move {
+                let mut settings = test_settings();
+                settings.playback.replay_missed = true;
+                let (mut ui, recorder) = Ui::app_with_settings(settings);
+                ui.click("btn-start-training");
+                for index in 0..2 {
+                    assert!(ui.run_until(5_000, |ui| ui.has("Your turn")).await);
+                    let before = recorder.texts();
+                    let field = format!("group-input-{index}");
+                    ui.type_into(&field, "##");
+                    ui.press_enter(&field);
+                    assert!(ui.has("Once more"), "{}", ui.html());
+                    assert!(ui.has("Listen once more, with the answer shown."));
+                    assert!(ui.has(r#"class="group done review""#));
+                    assert_eq!(ui.has("That was the last group."), index == 1);
+                    ui.advance(700).await;
+                    assert_eq!(recorder.texts(), before, "time to read it first");
+                    match skipped {
+                        Some("button") => ui.click("btn-go-on"),
+                        Some(_) if index == 0 => ui.press_enter("group-input-1"),
+                        _ => {
+                            let sent = before.last().expect("a group").clone();
+                            let replayed = [before, vec![sent]].concat();
+                            assert!(
+                                ui.run_until(3_000, |_| recorder.texts() == replayed).await,
+                                "{:?}",
+                                recorder.texts()
+                            );
+                            assert!(ui.has("Once more"));
+                            assert!(ui.run_until(5_000, |ui| !ui.has("Once more")).await);
+                            continue;
+                        }
+                    }
+                    assert!(!ui.has("Once more"), "{}", ui.html());
+                }
+                assert!(ui.run_until(5_000, |ui| ui.has("Session complete")).await);
+                let sessions = ui.store.load_sessions();
+                assert_eq!(sessions[0].groups.len(), 2, "no replay is scored");
+            });
+        }
     }
 
     /// In every group mode, with no pause after a group or one, Enter leaves

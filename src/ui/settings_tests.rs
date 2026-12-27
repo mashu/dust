@@ -927,7 +927,7 @@ fn auto_level_says_what_it_moves_and_is_gone_where_nothing_moves() {
         assert!(ui.has("Moves to a harder callsign tier after a run of good sessions."));
         assert!(!ui.has("Unlocks a new character"));
         ui.click("seg-koch");
-        assert!(ui.has("Unlocks a new character after a run of good sessions."));
+        assert!(ui.has("Brings in a new character once the newest keeps up with the rest."));
     });
 }
 
@@ -1962,7 +1962,7 @@ fn every_settings_card_says_what_its_options_do() {
             ("keying-envelope", "How each dit and dah starts and stops"),
             (
                 "auto-level",
-                "How many good sessions it takes to unlock a new character",
+                "How many good sessions it takes to bring in a new character",
             ),
             (
                 "character-sampling",

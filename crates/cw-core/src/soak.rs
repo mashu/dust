@@ -30,11 +30,11 @@ use crate::timing::SEND_RELEASE_SEC;
 use crate::{
     Aim, Answered, AutoLevelCounters, CALLSIGN_TIER_MAX, CallerHabits, CharSamplingState,
     CharSetMode, ContestEffect, ContestEvent, ContestKind, ContestMachine, ContestPhase, CopyTally,
-    FILTER_WIDTH_MAX, FILTER_WIDTH_MIN, Fields, MonoMs, OpKey, PILEUP_LEVEL_MAX_DB,
+    Evidence, FILTER_WIDTH_MAX, FILTER_WIDTH_MIN, Fields, MonoMs, OpKey, PILEUP_LEVEL_MAX_DB,
     PILEUP_LEVEL_MIN_DB, PILEUP_SPREAD_MAX, PILEUP_SPREAD_MIN, PauseWhy, Placed, QsoError,
     RECOGNITION_MAX_MS, Rng, RowStatus, RunStyle, STATIONS_MAX, STATIONS_MIN, Sampler, ScoredQso,
-    Sender, SessionId, SessionPhase, SessionResult, SplitMix64, TrainingSettings, Transmission,
-    WPM_MIN, align_group, compute_char_pool, contest_score, evaluate_auto_level,
+    Sender, SessionId, SessionPhase, SessionResult, SplitMix64, Standing, TrainingSettings,
+    Transmission, WPM_MIN, align_group, compute_char_pool, contest_score, evaluate_auto_level,
     generate_training_group, normalize_call, parse_exchange, plan_morse_playback_for,
     plan_transmission, plan_turn, read_number, resolve_station,
 };
@@ -377,6 +377,7 @@ fn wild_settings(rng: &mut SplitMix64) -> TrainingSettings {
     s.playback.extra_word_space_multiplier = rng.pick_in_range(-5.0, 30.0);
     s.playback.group_timeout = rng.pick_in_range(-5.0, 600.0);
     s.playback.group_pause_sec = rng.pick_in_range(-5.0, 40.0);
+    s.playback.replay_missed = rng.f64() < 0.5;
     s.playback.countdown_sec = rng.usize_in(0, 40) as u32;
     s.playback.group_repeat_min = rng.usize_in(0, 12) as u32;
     s.playback.group_repeat_max = rng.usize_in(0, 12) as u32;
@@ -783,11 +784,15 @@ fn no_run_of_events_can_put_a_session_somewhere_impossible() {
             let answered = machine.session().any_confirmed();
             let was_paused = matches!(machine.phase(), SessionPhase::Paused { .. });
             let was_counting = matches!(machine.phase(), SessionPhase::Countdown { .. });
+            let was_reviewing = matches!(machine.phase(), SessionPhase::Review { .. });
             effects = machine.apply(event.clone(), MonoMs(now));
             paused |= matches!(machine.phase(), SessionPhase::Paused { .. });
-            // A pause lets the audio go and starts nothing; once paused,
-            // nothing but Resume, End session or Discard does anything.
-            if event == SessionEvent::Pause && !was_paused && !was_terminal {
+            // A pause lets the audio go and starts nothing, or, with the
+            // last group answered and being shown, ends the session; once
+            // paused, nothing but Resume, End session or Discard does
+            // anything.
+            let last_shown = was_reviewing && machine.is_terminal();
+            if event == SessionEvent::Pause && !was_paused && !was_terminal && !last_shown {
                 assert!(
                     effects.is_empty() || effects == [SessionEffect::ReleaseAudio],
                     "seed {seed} step {step}: a pause did {effects:?}"
@@ -849,6 +854,15 @@ fn no_run_of_events_can_put_a_session_somewhere_impossible() {
                 assert!(
                     index < groups,
                     "seed {seed} step {step}: phase points at group {index} of {groups}"
+                );
+            }
+            // Only a group answered with a mistake is shown and sent again.
+            if let SessionPhase::Review { index, .. } = machine.phase() {
+                let group = machine.session().group(index);
+                assert!(
+                    settings.playback.replay_missed
+                        && group.is_some_and(|g| g.confirmed() && g.input() != g.sent()),
+                    "seed {seed} step {step}: reviewing {group:?}"
                 );
             }
             // Only the start and Resume count down: never a group sent again
@@ -1410,21 +1424,54 @@ fn auto_levelling_never_walks_the_settings_out_of_range() {
             crate::ADJUST_THRESHOLD_MAX_PCT,
         );
         let mut counters = AutoLevelCounters::default();
+        let mut history: Vec<crate::session::SessionResult> = Vec::new();
 
         for round in 0..30 {
+            // A session of what is in play, copied as it may be.
             let mut session = crate::session::SessionResult::empty_for_test();
-            session.accuracy = rng.pick_in_range(0.0, 1.0);
-            session.groups = vec![Default::default(); rng.usize_in(0, 40)];
-            if let Some(change) = evaluate_auto_level(&session, &settings, &mut counters) {
+            session.timestamp = round + 1;
+            session.char_set_mode = settings.curriculum.char_set_mode;
+            session.level = settings.active_level();
+            session.digits_level = settings.level(crate::LevelAxis::Digits);
+            session.alphabet_fingerprint = settings.alphabet_fingerprint();
+            let pool = compute_char_pool(&settings);
+            let (own, others) = (rng.f64(), rng.f64());
+            for _ in 0..rng.usize_in(0, 40) {
+                let sent: String = (0..5)
+                    .map(|_| pool[rng.usize_in(0, pool.len() - 1)])
+                    .collect();
+                let received: String = sent
+                    .chars()
+                    .map(|c| {
+                        let share = if Some(&c) == pool.last() { own } else { others };
+                        if rng.f64() < share { c } else { '#' }
+                    })
+                    .collect();
+                session.tally.add(&sent, &received);
+                session.groups.push(crate::session::GroupResult {
+                    correct: sent == received,
+                    sent,
+                    received,
+                });
+            }
+            session.accuracy = session.tally.accuracy();
+            let change = evaluate_auto_level(&session, &history, &settings, &mut counters);
+            history.push(session);
+            if let Some(change) = change {
                 assert_eq!(
                     change.from.abs_diff(change.to),
                     1,
                     "seed {seed} round {round}: a level moved by more than one"
                 );
                 assert!(change.to >= LEVEL_MIN, "seed {seed} round {round}");
+                let for_it = match change.evidence {
+                    Evidence::Session { accuracy_pct, .. } => accuracy_pct >= change.threshold_pct,
+                    Evidence::Newest(newest) => newest.standing() == Standing::KeepsUp,
+                    Evidence::TheRest { accuracy_pct } => accuracy_pct >= change.threshold_pct,
+                };
                 assert_eq!(
                     change.raised(),
-                    change.accuracy_pct >= change.threshold_pct,
+                    for_it,
                     "seed {seed} round {round}: a session moved the level against itself"
                 );
                 apply_auto_level(&mut settings, &change);

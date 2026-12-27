@@ -5,9 +5,9 @@ use crate::settings::{
     CharSetMode, LevelAxis, MixedAutoLevelAxis, PracticeWindow, TrainingSettings,
 };
 
-/// What `axis` has unlocked so far. A callsign tier is all of its
+/// What `axis` has unlocked so far, its newest last. A callsign tier is all of its
 /// characters at once, and so is a word list: there is no prefix to unlock.
-fn unlocked(settings: &TrainingSettings, axis: LevelAxis) -> Vec<char> {
+pub(crate) fn unlocked(settings: &TrainingSettings, axis: LevelAxis) -> Vec<char> {
     let alphabet = settings.alphabet(axis);
     match axis {
         LevelAxis::Callsign | LevelAxis::Words => alphabet,

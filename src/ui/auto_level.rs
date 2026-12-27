@@ -1,7 +1,7 @@
 use cw_core::{AutoLevelProgress, MixedAutoLevelAxis};
 use dioxus::prelude::*;
 
-use crate::format::auto_level::{percent_to_tenth, spaced_out, wpm};
+use crate::format::auto_level::{counts_up, percent_to_tenth, spaced_out, standing, wpm};
 use crate::ui::widgets::{CardHead, IconName};
 
 #[component]
@@ -36,8 +36,8 @@ pub fn AutoLevelCard(progress: AutoLevelProgress) -> Element {
         format!("{}/{}", progress.below_count, progress.below_target)
     };
     let pass = format!("{} to pass", percent_to_tenth(progress.threshold));
-    // Where adaptive speed lets a session count, each end as the Speed
-    // settings put it.
+    // At a callsign tier, where adaptive speed lets a session count, each
+    // end as the Speed settings put it.
     let speed_hint = progress.judged_at.map(|(slowest, fastest)| {
         let farnsworth = if spaced_out(slowest) || spaced_out(fastest) {
             " Each reads Character/Effective speed."
@@ -74,6 +74,12 @@ pub fn AutoLevelCard(progress: AutoLevelProgress) -> Element {
                         span { style: "width: {down_pct}%;" }
                     }
                 }
+            }
+            for newest in &progress.newest {
+                p { key: "{newest.character}", class: "auto-newest", {standing(newest)} }
+            }
+            if let Some(held_to) = progress.held_to.filter(|_| !progress.above_disabled) {
+                p { class: "muted hint", {counts_up(held_to)} }
             }
             if progress.judged_on_reached {
                 p { class: "muted hint",

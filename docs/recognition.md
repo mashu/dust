@@ -218,8 +218,10 @@ per character of the group (`timeToCompleteMs`). Every save has it, and the
 history is scored again at every launch, so moving the score onto
 recognition times would re-rank every board and record, and put sessions
 from before and after on two scales. Auto level, the sampler and adaptive
-speed read only accuracy and speed. Copy time is shown only, as recognition
-is.
+speed read only accuracy and speed. Copy time is shown only. So is
+recognition, but for one thing: the lesson the results offer on what a
+session missed takes in a character copied right and recognised half as slow
+again as the rest (`missed.rs`), which moves nothing either.
 
 ## Contest
 

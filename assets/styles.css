@@ -1464,6 +1464,9 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 /* The group just answered steps back, and stays readable: how it went is the
    feedback. */
 .group.done { opacity: 0.68; }
+/* A missed group, sent once more: what to look at while it sounds. */
+.group.done.review { opacity: 1; border-color: var(--bad); background: var(--surface); }
+.group.done.review .btn { margin-block: -0.5rem; }
 .group.placeholder {
   display: flex;
   align-items: center;
@@ -2797,6 +2800,8 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 .meter-track > span { display: block; height: 100%; border-radius: var(--pill); transition: width 0.3s var(--ease); }
 .meter-track.up > span { background: linear-gradient(90deg, var(--good), #6ddba0); }
 .meter-track.down > span { background: linear-gradient(90deg, var(--bad), #f09a95); }
+
+.auto-newest { margin: 0.7rem 0 0; font-weight: 600; }
 
 /* Streak + heatmap */
 .streak {

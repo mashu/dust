@@ -11,8 +11,8 @@
 use std::rc::Rc;
 
 use cw_core::{
-    AutoLevelProgress, CharSetMode, GroupResult, KeyerMode, MixedAutoLevelAxis, SessionResult,
-    SessionTiming, StreakState, StreakStatus, TrainingSettings,
+    AutoLevelProgress, CharSetMode, GroupResult, HeldTo, KeyerMode, LevelAxis, MixedAutoLevelAxis,
+    Newcomer, SessionResult, SessionTiming, StreakState, StreakStatus, TrainingSettings,
 };
 use dioxus::prelude::*;
 
@@ -510,6 +510,19 @@ fn stats_count_sessions_from_every_character_set() {
     assert!(html.contains(r#"<div class="tiny">Best</div><div class="value">—</div>"#));
 }
 
+/// E, the newest of its letters, at 60% of twenty tries beside 90%.
+fn coming_along() -> Newcomer {
+    Newcomer {
+        axis: LevelAxis::Letters,
+        character: 'E',
+        heard: 20,
+        tries: 20,
+        right: 12,
+        others_tries: 20,
+        others_right: 18,
+    }
+}
+
 #[test]
 fn auto_level_card_shows_both_meters() {
     let html = render(|| {
@@ -525,6 +538,8 @@ fn auto_level_card_shows_both_meters() {
                     below_disabled: false,
                     alternating_mixed: true,
                     next_mixed_axis: Some(MixedAutoLevelAxis::Letters),
+                    newest: vec![coming_along()],
+                    held_to: Some(HeldTo::SlowerHalf),
                     judged_at: None,
                     judged_on_reached: false,
                 },
@@ -534,11 +549,18 @@ fn auto_level_card_shows_both_meters() {
     assert!(html.contains("Auto level"));
     assert!(html.contains("3/5"));
     assert!(html.contains("90% to pass"));
+    // How the newest is coming along, and what a session is held to.
+    assert!(
+        html.contains("E is coming along: 60%, the others 90%."),
+        "{html}"
+    );
+    assert!(html.contains("the slower half of its groups passes"));
     assert!(!html.contains("Adapt speed to me"));
     assert!(!html.contains("Adapt group size to me"));
 }
 
-/// With adaptive speed steering, the card says where a session counts.
+/// With adaptive speed steering at a callsign tier, the card says where a
+/// session counts.
 #[test]
 fn auto_level_card_says_where_adaptive_speed_counts() {
     let html = render(|| {
@@ -554,6 +576,8 @@ fn auto_level_card_says_where_adaptive_speed_counts() {
                     below_disabled: false,
                     alternating_mixed: false,
                     next_mixed_axis: None,
+                    newest: Vec::new(),
+                    held_to: None,
                     judged_at: Some(((15.0, 15.0), (30.0, 30.0))),
                     judged_on_reached: false,
                 },
@@ -586,6 +610,8 @@ fn auto_level_card_names_the_ends_as_the_speed_settings_do() {
                     below_disabled: false,
                     alternating_mixed: false,
                     next_mixed_axis: None,
+                    newest: Vec::new(),
+                    held_to: None,
                     judged_at: Some(((20.0, 8.0), (20.0, 15.0))),
                     judged_on_reached: false,
                 },
@@ -617,6 +643,8 @@ fn auto_level_card_says_how_adaptive_group_size_is_judged() {
                     below_disabled: false,
                     alternating_mixed: false,
                     next_mixed_axis: None,
+                    newest: vec![coming_along()],
+                    held_to: Some(HeldTo::SlowestSpeed((15.0, 15.0))),
                     judged_at: None,
                     judged_on_reached: true,
                 },
@@ -630,7 +658,7 @@ fn auto_level_card_says_how_adaptive_group_size_is_judged() {
         "{html}"
     );
     assert!(html.contains("a session can pass with its own accuracy under the threshold"));
-    assert!(!html.contains("Adapt speed to me"));
+    assert!(html.contains("only once the speed is down at the bottom of your range, 15 WPM."));
 }
 
 #[test]
@@ -1898,9 +1926,9 @@ fn stats_renders_the_chart_with_one_session() {
 }
 
 /// The chart marks the level-up threshold, and its chip says it, only where
-/// a session's own accuracy is what levels you up: not with auto level off
-/// or never levelling up, nor while adaptive speed judges sessions at the
-/// ends of its range.
+/// a session's own accuracy is held to it: at one speed, on one axis, and
+/// not with auto level off or never levelling up, nor while adaptive speed
+/// steers.
 #[test]
 fn the_level_up_line_shows_only_where_it_is_what_levels_you_up() {
     let overview = |settings: TrainingSettings| {
@@ -1918,14 +1946,23 @@ fn the_level_up_line_shows_only_where_it_is_what_levels_you_up() {
     };
     let marked =
         |html: &str| html.contains("Level up at 90%") && html.contains("stroke-dasharray=\"4 4\"");
-    let mut settings = TrainingSettings::default();
-    assert!(marked(&overview(settings.clone())));
+    let mut one_speed = TrainingSettings::default();
+    one_speed.curriculum.char_set_mode = CharSetMode::Koch;
+    one_speed.playback.link_char_to_effective = true;
+    one_speed.playback.char_wpm_max = one_speed.playback.char_wpm_min;
+    assert!(marked(&overview(one_speed.clone())));
+    assert!(
+        !marked(&overview(TrainingSettings::default())),
+        "a range of speeds, and two axes"
+    );
+    let mut settings = one_speed.clone();
     settings.auto_level.auto_adjust_above_threshold_count = 0;
-    assert!(!marked(&overview(settings.clone())), "never levels up");
-    settings = TrainingSettings::default();
+    assert!(!marked(&overview(settings)), "never levels up");
+    let mut settings = one_speed.clone();
     settings.auto_level.auto_adjust_level = false;
-    assert!(!marked(&overview(settings.clone())), "auto level off");
-    settings = TrainingSettings::default();
+    assert!(!marked(&overview(settings)), "auto level off");
+    let mut settings = one_speed;
+    settings.playback.char_wpm_max += 10.0;
     settings.playback.adaptive_speed = true;
     let html = overview(settings);
     assert!(

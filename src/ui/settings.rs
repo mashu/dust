@@ -260,6 +260,7 @@ struct SessionShape {
     num_groups: u32,
     group_timeout: f64,
     group_pause_sec: f64,
+    replay_missed: bool,
     countdown_sec: u32,
     /// How many times a group is sent, fewest and most.
     sends: (f64, f64),
@@ -287,6 +288,7 @@ impl SessionShape {
             num_groups: settings.curriculum.num_groups,
             group_timeout: p.group_timeout,
             group_pause_sec: p.group_pause_sec,
+            replay_missed: p.replay_missed,
             countdown_sec: p.countdown_sec,
             sends: {
                 let sends = settings.range(RangeSetting::GroupRepeat);
@@ -304,7 +306,7 @@ impl SessionShape {
 impl SessionShape {
     /// How the timing and the repeats are set, for the row they fold under:
     /// "10 s timeout, sent once". What is off by default is said once it is
-    /// on.
+    /// on, and what is on once it is off.
     fn timing_set(&self) -> String {
         let mut says = vec![if self.group_timeout > 0.0 {
             format!("{} s timeout", pretty_number(self.group_timeout))
@@ -318,6 +320,9 @@ impl SessionShape {
             (_, most) if most <= 1.0 => "sent once".to_string(),
             (fewest, most) => format!("sent {}×", range_label(fewest, most)),
         });
+        if !self.replay_missed {
+            says.push("no replay".to_string());
+        }
         if self.lock_input {
             says.push("typing locked".to_string());
         }
@@ -503,6 +508,12 @@ fn SessionShapeCard(settings: Signal<TrainingSettings>) -> Element {
                     }
                     p { class: "muted hint small",
                         "The pause is time to read the last group before the next send. Zero keeps contest pace. Repeats of the same group stay a word space apart."
+                    }
+                    Switch {
+                        title: "Replay a group you missed",
+                        description: "A group with a mistake is shown over what you typed and sent once more before the next, not scored. Go on, or Enter, skips it.",
+                        checked: s.replay_missed,
+                        onchange: move |on| settings.write().playback.replay_missed = on,
                     }
                     SettingsRange {
                         settings,
@@ -995,7 +1006,7 @@ fn AutoLevelSettingsCard(settings: Signal<TrainingSettings>) -> Element {
     let does = if callsigns() {
         "Moves to a harder callsign tier after a run of good sessions."
     } else {
-        "Unlocks a new character after a run of good sessions."
+        "Brings in a new character once the newest keeps up with the rest."
     };
     rsx! {
         div { class: "card stack-sm",
