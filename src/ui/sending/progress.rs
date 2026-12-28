@@ -95,6 +95,7 @@ mod tests {
         record.add(&SendingTries {
             letters: letters.collect(),
             groups: groups.collect(),
+            ..SendingTries::default()
         });
         record
     }

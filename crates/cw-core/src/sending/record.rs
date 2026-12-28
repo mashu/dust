@@ -1,6 +1,7 @@
 //! How sending has gone: what each character came out as the first time it
-//! was asked for, and how the groups went. Kept apart from the history of
-//! copying, which it says nothing of.
+//! was asked for, how the change to it from the one before went, and how the
+//! groups went, which says how long the next ones are. Kept apart from the
+//! history of copying, which it says nothing of.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -31,6 +32,30 @@ const GROUP_TRIES: usize = 20;
 /// before it is asked for no more often than the rest.
 pub(super) const RIGHT_AGAIN: u8 = 3;
 
+/// How many of a change's latest tries are kept: from one character to the
+/// next is one of many hundreds, met seldom.
+const PAIR_TRIES: usize = 3;
+
+/// How many pauses it takes to know what this hand's usual one is.
+const USUAL_FROM: usize = 12;
+
+/// A change is owed while it goes worse than this ([`SendingRecord::slip`]):
+/// one gone wrong until it has gone right twice running.
+const OWED_FROM: f64 = 0.25;
+
+/// How long the longest groups are to begin with, and at the least: one and
+/// two characters, by turns.
+pub const REACH_MIN: usize = 2;
+
+/// How long the longest groups get: past the five of the telegraphy
+/// championships' and most callsigns.
+pub const REACH_MAX: usize = 8;
+
+/// How many groups running have to be right the first time for them to get
+/// longer. One wrong makes them shorter, so about four in five come out
+/// right wherever it settles.
+const RIGHT_TO_GROW: u8 = 3;
+
 /// One character asked for, and what it came out as, the first time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LetterTry {
@@ -50,16 +75,27 @@ pub struct GroupTry {
     pub wpm: Option<f64>,
 }
 
+/// The change from one character of a group to the next, the first time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PairTry {
+    pub from: char,
+    pub to: char,
+    /// The pause between them in dits, three of them being what Morse has;
+    /// none where the second went wrong.
+    pub pause: Option<f64>,
+}
+
 /// What the practice has judged and not handed over to be kept yet.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SendingTries {
     pub letters: Vec<LetterTry>,
+    pub pairs: Vec<PairTry>,
     pub groups: Vec<GroupTry>,
 }
 
 impl SendingTries {
     pub fn is_empty(&self) -> bool {
-        self.letters.is_empty() && self.groups.is_empty()
+        self.letters.is_empty() && self.pairs.is_empty() && self.groups.is_empty()
     }
 }
 
@@ -89,7 +125,15 @@ pub struct GroupsSent {
 #[serde(rename_all = "camelCase", default)]
 pub struct SendingRecord {
     letters: BTreeMap<char, LetterRecord>,
+    /// How the latest changes from one character to the next went, the
+    /// newest last: the pause in tenths of a dit, and 0 for one gone wrong.
+    /// "KM" is from K to M.
+    pairs: BTreeMap<String, Vec<u16>>,
     groups: VecDeque<GroupTry>,
+    /// How long the longest groups are now ([`Self::reach`]), and how many
+    /// have been right since it last changed.
+    reach: usize,
+    running: u8,
     /// What a later build added, kept for it.
     #[serde(flatten)]
     later: BTreeMap<String, serde_json::Value>,
@@ -107,6 +151,10 @@ impl SendingRecord {
             letter.right = letter.right.min(letter.tries);
         }
         record.letters.retain(|_, letter| !letter.lately.is_empty());
+        for pauses in record.pairs.values_mut() {
+            latest(pauses);
+        }
+        (record.pairs).retain(|pair, pauses| pair.chars().count() == 2 && !pauses.is_empty());
         let excess = record.groups.len().saturating_sub(GROUP_TRIES);
         record.groups.drain(..excess);
         for group in &mut record.groups {
@@ -133,12 +181,70 @@ impl SendingRecord {
             letter.lately.push(*keyed);
             cut(&mut letter.lately);
         }
+        for PairTry { from, to, pause } in &tries.pairs {
+            let pauses = self.pairs.entry(pair(*from, *to)).or_default();
+            pauses.push(pause.map_or(0, |dits| (dits * 10.0).round().clamp(1.0, 9_999.0) as u16));
+            latest(pauses);
+        }
         for group in &tries.groups {
             self.groups.push_back(*group);
             if self.groups.len() > GROUP_TRIES {
                 self.groups.pop_front();
             }
+            let reach = self.reach();
+            self.running = if group.right {
+                self.running.saturating_add(1)
+            } else {
+                0
+            };
+            self.reach = if !group.right {
+                (reach - 1).max(REACH_MIN)
+            } else if self.running >= RIGHT_TO_GROW {
+                self.running = 0;
+                (reach + 1).min(REACH_MAX)
+            } else {
+                reach
+            };
         }
+    }
+
+    /// How long the longest groups are to be now: longer as they come out
+    /// right, and shorter as they do not.
+    pub fn reach(&self) -> usize {
+        self.reach.clamp(REACH_MIN, REACH_MAX)
+    }
+
+    /// The changes from one character to the next that went badly lately,
+    /// each with how badly, from 0 to 1: gone wrong, or with twice the pause
+    /// this hand usually makes or longer, is as bad as it gets, and one that
+    /// has gone right since is let go of.
+    pub(super) fn slips(&self) -> Vec<((char, char), f64)> {
+        let usual = self.usual_pause();
+        let bad = |pause: u16| match (pause, usual) {
+            (0, _) => 1.0,
+            (_, None) => 0.0,
+            (pause, Some(usual)) => (f64::from(pause) / usual - 1.0).clamp(0.0, 1.0),
+        };
+        (self.pairs.iter())
+            .filter_map(|(pair, pauses)| {
+                let mut each = pair.chars();
+                let pair = (each.next()?, each.next()?);
+                // As if it had gone right once besides.
+                let tries = pauses.len() as f64 + 1.0;
+                let slip = pauses.iter().map(|pause| bad(*pause)).sum::<f64>() / tries;
+                (slip > OWED_FROM).then_some((pair, slip))
+            })
+            .collect()
+    }
+
+    /// The pause this hand usually makes between two characters, in tenths
+    /// of a dit, once it has made enough of them to say.
+    fn usual_pause(&self) -> Option<f64> {
+        let mut pauses: Vec<u16> = (self.pairs.values().flatten().copied())
+            .filter(|pause| *pause > 0)
+            .collect();
+        pauses.sort_unstable();
+        (pauses.len() >= USUAL_FROM).then(|| f64::from(pauses[pauses.len() / 2]))
     }
 
     /// How many times running `ch` is still to be sent right to be done
@@ -227,6 +333,16 @@ impl SendingRecord {
     }
 }
 
+/// What the change from `from` to `to` is kept under.
+fn pair(from: char, to: char) -> String {
+    [from, to].iter().collect()
+}
+
+/// `pauses`, no more of them than are kept.
+fn latest(pauses: &mut Vec<u16>) {
+    pauses.drain(..pauses.len().saturating_sub(PAIR_TRIES));
+}
+
 /// `lately`, no longer than it is kept.
 fn cut(lately: &mut String) {
     let excess = lately.chars().count().saturating_sub(LETTER_TRIES);
@@ -260,7 +376,22 @@ mod tests {
                 .chars()
                 .map(|keyed| LetterTry { asked, keyed })
                 .collect(),
-            groups: Vec::new(),
+            ..SendingTries::default()
+        }
+    }
+
+    /// The change from K to M, with each of these pauses in turn, or gone
+    /// wrong.
+    fn changes(pauses: &[Option<f64>]) -> SendingTries {
+        SendingTries {
+            pairs: (pauses.iter())
+                .map(|pause| PairTry {
+                    from: 'K',
+                    to: 'M',
+                    pause: *pause,
+                })
+                .collect(),
+            ..SendingTries::default()
         }
     }
 
@@ -333,8 +464,8 @@ mod tests {
         assert_eq!(record.groups(), None);
         let mut add = |right, wpm| {
             record.add(&SendingTries {
-                letters: Vec::new(),
                 groups: vec![GroupTry { right, wpm }],
+                ..SendingTries::default()
             });
             record.groups().expect("groups")
         };
@@ -355,13 +486,64 @@ mod tests {
         );
     }
 
+    /// A change gone wrong is owed until it has gone right twice running.
+    #[test]
+    fn a_change_gone_wrong_is_owed_until_it_goes_right() {
+        let slip = |pauses: &[Option<f64>]| {
+            let mut record = SendingRecord::default();
+            record.add(&changes(pauses));
+            let slips = record.slips();
+            assert!(slips.iter().all(|(pair, _)| *pair == ('K', 'M')));
+            slips.first().map(|(_, slip)| *slip)
+        };
+        let (wrong, right) = (None, Some(3.0));
+        assert_eq!(slip(&[]), None);
+        assert_eq!(slip(&[right]), None);
+        assert_eq!(slip(&[wrong]), Some(0.5));
+        assert_eq!(slip(&[wrong, wrong, wrong]), Some(0.75));
+        assert_eq!(slip(&[wrong, wrong, right]), Some(0.5));
+        assert_eq!(slip(&[wrong, wrong, right, right]), None);
+        // Longer than the rest says nothing before there is a rest.
+        assert_eq!(slip(&[Some(30.0)]), None);
+    }
+
+    /// One with a longer pause than this hand usually makes is owed too, and
+    /// one as long as usual is not, however slow the hand.
+    #[test]
+    fn a_change_paused_before_is_owed_by_what_is_usual() {
+        for usual in [3.2, 9.0] {
+            let slipped = |pause: f64| {
+                let mut record = SendingRecord::default();
+                for to in "ABCDEFGHIJLNOPQ".chars() {
+                    let pause = Some(usual);
+                    let pairs = vec![PairTry {
+                        from: 'K',
+                        to,
+                        pause,
+                    }];
+                    record.add(&SendingTries {
+                        pairs,
+                        ..SendingTries::default()
+                    });
+                }
+                record.add(&changes(&[Some(pause)]));
+                record.slips().len()
+            };
+            assert_eq!(slipped(usual), 0);
+            assert_eq!(slipped(1.3 * usual), 0, "a little longer");
+            assert_eq!(slipped(1.8 * usual), 1);
+            assert_eq!(slipped(1_000_000.0), 1);
+        }
+    }
+
     /// What is kept reads back; what a later build added stays; and what
     /// was meddled with is made sense of, or let go.
     #[test]
     fn a_record_reads_back_as_it_was_written() {
         let mut kept = record(&[('K', "KC*_K"), ('?', "?"), ('"', "\"")]);
+        kept.add(&changes(&[Some(3.2), None, Some(4.0), Some(0.0)]));
+        assert!(kept.written().contains(r#""pairs":{"KM":[0,40,1]}"#));
         kept.add(&SendingTries {
-            letters: Vec::new(),
             groups: vec![
                 GroupTry {
                     right: true,
@@ -369,17 +551,32 @@ mod tests {
                 },
                 GroupTry::default(),
             ],
+            ..SendingTries::default()
         });
         assert_eq!(SendingRecord::read(&kept.written()), kept);
         assert_eq!(SendingRecord::read(""), SendingRecord::default());
         assert_eq!(SendingRecord::read("no record"), SendingRecord::default());
         let raw = r#"{"letters":{"K":{"tries":1,"right":9,"lately":"KKC"},"M":{}},
+            "pairs":{"K":[0],"KM":[],"KU":[0,0,0,0,30]},"reach":99,"running":255,
             "groups":[{"right":true,"wpm":-1.0}],"streak":7}"#;
-        let read = SendingRecord::read(raw);
+        let mut read = SendingRecord::read(raw);
+        assert_eq!(read.slips(), [(('K', 'U'), 0.5)]);
+        assert_eq!(read.reach(), REACH_MAX);
+        // One kept by a build whose groups were all as long.
+        let before = SendingRecord::read(r#"{"groups":[{"right":true}]}"#);
+        assert_eq!(before.reach(), REACH_MIN);
         let letters = read.letters();
         assert_eq!(letters.len(), 1);
         assert_eq!((letters[0].total, letters[0].correct), (3, 3));
         assert_eq!(read.groups().expect("a group").wpm, None);
+        read.add(&SendingTries {
+            groups: vec![GroupTry {
+                right: true,
+                wpm: None,
+            }],
+            ..SendingTries::default()
+        });
+        assert_eq!(read.reach(), REACH_MAX);
         assert!(
             read.written().contains("\"streak\":7"),
             "{}",

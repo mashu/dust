@@ -1,31 +1,36 @@
-//! Practice at sending: a character asked for at a time, or a group of
-//! them, and read back as it was keyed.
+//! Practice at sending: a group asked for at a time, of one character or
+//! more, and read back as it was keyed. Groups get longer as they are sent
+//! right and shorter as they are not, and no two need be as long.
 //!
-//! What was sent wrong is asked for more often until it goes right. How
-//! each went the first time it was asked for is kept ([`SendingRecord`]),
-//! apart from what copying is measured by: this is for the hand.
+//! Every character comes as often as another, in an order that is hard on
+//! the hand (`flow`). What was sent wrong, a character or the change from
+//! one to the next, is asked for more often until it goes right. How each
+//! went the first time it was asked for is kept ([`SendingRecord`]), apart
+//! from what copying is measured by: this is for the hand.
 
-use std::collections::VecDeque;
+use std::ops::Range;
 
 use crate::alignment::align_holding;
 use crate::keyer::LetterSent;
-use crate::lesson::{shuffle, steady};
+use crate::lesson::steady;
 use crate::morse::{LCWO_SEQUENCE, morse_for};
 use crate::rng::{Rng, weighted_random_pick};
 use crate::settings::TrainingSettings;
 
+mod flow;
 mod record;
 
 pub use record::{
-    GroupTry, GroupsSent, LEFT_OUT, LetterTry, SendingRecord, SendingTries, UNREADABLE,
+    GroupTry, GroupsSent, LEFT_OUT, LetterTry, PairTry, SendingRecord, SendingTries, UNREADABLE,
 };
 
 /// At most this share of what is asked for goes to the characters sent
 /// wrong, however many there are: the rest are kept up meanwhile.
 const WRONG_SHARE_MAX: f64 = 0.75;
 
-/// A group is at least this long: one character is no group.
-const GROUP_MIN: usize = 2;
+/// At most this share of the groups hold a change from one character to the
+/// next that went badly, however many there are.
+const SLIPS_SHARE_MAX: f64 = 0.5;
 
 /// How long after a mistake a group left unfinished is taken for given up.
 const GIVEN_UP_MS: u32 = 2_000;
@@ -36,9 +41,7 @@ const GROUP_END_MIN_MS: f64 = 200.0;
 /// What is asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asking {
-    /// A character at a time, of the whole pool.
-    Mixed,
-    /// A group at a time, to send without a break.
+    /// A group at a time, of the whole pool, to send without a break.
     Groups,
     /// This one character, over and over.
     One(char),
@@ -68,8 +71,6 @@ pub struct Compared {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sending {
     pool: Vec<char>,
-    /// How long a group is, from and to.
-    sizes: (usize, usize),
     asking: Asking,
     asked: Vec<char>,
     /// What was keyed for it, this try.
@@ -85,26 +86,19 @@ pub struct Sending {
     record: SendingRecord,
     /// What of the record is still to be kept.
     fresh: SendingTries,
-    /// What is still to come of the round, the next one first.
-    round: VecDeque<char>,
+    /// What is still to come of the round, in which each of the pool comes
+    /// once.
+    round: Vec<char>,
 }
 
 impl Sending {
-    /// Practice on `pool`, in an order `rng` shuffles; on every character
-    /// Dust sends where the pool has none that is sent. Groups are from the
-    /// first to the second of `sizes` long, and `record` says what has gone
-    /// wrong before.
-    pub fn new(
-        pool: &[char],
-        sizes: (u32, u32),
-        record: SendingRecord,
-        rng: &mut impl Rng,
-    ) -> Self {
-        let size = |size: u32| (size as usize).max(GROUP_MIN);
+    /// Practice on `pool`; on every character Dust sends where the pool has
+    /// none that is sent. `record` says what has gone wrong before, and how
+    /// long the groups had got.
+    pub fn new(pool: &[char], record: SendingRecord, rng: &mut impl Rng) -> Self {
         let mut practice = Self {
             pool: Vec::new(),
-            sizes: (size(sizes.0), size(sizes.1.max(sizes.0))),
-            asking: Asking::Mixed,
+            asking: Asking::Groups,
             asked: Vec::new(),
             keyed: Vec::new(),
             went: None,
@@ -113,7 +107,7 @@ impl Sending {
             group_wpm: None,
             record,
             fresh: SendingTries::default(),
-            round: VecDeque::new(),
+            round: Vec::new(),
         };
         practice.set_pool(pool, rng);
         practice
@@ -133,7 +127,7 @@ impl Sending {
         self.pool = sendable;
         self.round.clear();
         if matches!(self.asking, Asking::One(_)) {
-            self.asking = Asking::Mixed;
+            self.asking = Asking::Groups;
         }
         self.next(rng);
     }
@@ -145,6 +139,14 @@ impl Sending {
 
     pub fn asking(&self) -> Asking {
         self.asking
+    }
+
+    /// How long the groups are now, from and to: no longer than the pool
+    /// is, as no character comes twice in one, and the shortest half as long
+    /// as the longest.
+    pub fn sizes(&self) -> (usize, usize) {
+        let longest = self.record.reach().min(self.pool.len());
+        (longest.div_ceil(2), longest)
     }
 
     /// What to send now: one character, or a group.
@@ -258,10 +260,11 @@ impl Sending {
         if keyed.ends_with(&self.asked) {
             let from = keyed.len() - self.asked.len();
             if from > 0 {
-                self.fell_short(&keyed[..from]);
+                self.fell_short(from);
             }
-            self.judge(&keyed[from..]);
+            self.judge(from..keyed.len());
             self.went = Some(Went::Right);
+            self.group_wpm = None;
             if self.asked.len() > 1 {
                 let took = sent.ended.saturating_sub(self.keyed[from].began).max(1);
                 let wpm = DIT_MS_AT_1_WPM * dits(&self.asked) / took as f64;
@@ -298,9 +301,8 @@ impl Sending {
     /// try is over.
     pub fn over(&mut self) {
         if self.went.is_none() {
-            let keyed = letters(&self.keyed);
             self.went = Some(Went::Wrong);
-            self.fell_short(&keyed);
+            self.fell_short(self.keyed.len());
         }
     }
 
@@ -333,78 +335,156 @@ impl Sending {
         self.again = false;
     }
 
-    /// A try at it that keyed `keyed` was not right.
-    fn fell_short(&mut self, keyed: &[char]) {
-        self.judge(keyed);
+    /// A try at it, the first `count` of what was keyed, was not right.
+    fn fell_short(&mut self, count: usize) {
+        self.judge(0..count);
         if self.asked.len() > 1 && !self.again {
             self.group_went(false, None);
         }
         self.again = true;
     }
 
-    /// Note what each asked for came out as in `keyed`, of those not noted
-    /// before: only the first try says how the hand is without being shown.
-    /// What a try given up did not get to is left for the next.
-    fn judge(&mut self, keyed: &[char]) {
-        let (pairs, _) = align_holding(&text(&self.asked), &text(keyed));
+    /// Note what each asked for came out as in this try, the `tried` of what
+    /// was keyed, of those not noted before, and how the change to it went:
+    /// only the first try says how the hand is without being shown. What a
+    /// try given up did not get to is left for the next.
+    fn judge(&mut self, tried: Range<usize>) {
+        let keyed = &self.keyed[tried];
+        let (pairs, _) = align_holding(&text(&self.asked), &text(&letters(keyed)));
         let mut tries = SendingTries::default();
-        let sent = pairs.iter().filter(|pair| pair.sent_char.is_some());
-        for ((asked, first), pair) in self.asked.iter().zip(&mut self.first).zip(sent) {
+        let mut keyed = keyed.iter();
+        let mut asked = self.asked.iter().zip(&mut self.first);
+        // The one before, where it was sent right, and whether it was the
+        // last thing keyed.
+        let mut before: Option<(char, LetterSent)> = None;
+        let mut straight_on = true;
+        for pair in pairs {
+            let sent = pair.received_char.and_then(|_| keyed.next().copied());
+            if pair.sent_char.is_none() {
+                straight_on = false;
+                continue;
+            }
+            let Some((asked, first)) = asked.next() else {
+                break;
+            };
+            let sent = sent.filter(|_| pair.matched).map(|sent| (*asked, sent));
             if first.is_none() {
                 let keyed = pair.received_char.unwrap_or(LEFT_OUT);
                 *first = Some(keyed);
                 let asked = *asked;
                 tries.letters.push(LetterTry { asked, keyed });
+                if let Some(before) = before {
+                    let pause = sent
+                        .filter(|_| straight_on)
+                        .map(|sent| pause_dits(before, sent));
+                    let (from, to) = (before.0, asked);
+                    tries.pairs.push(PairTry { from, to, pause });
+                }
             }
+            (before, straight_on) = (sent, true);
         }
         self.note(tries);
     }
 
     fn group_went(&mut self, right: bool, wpm: Option<f64>) {
         self.note(SendingTries {
-            letters: Vec::new(),
             groups: vec![GroupTry { right, wpm }],
+            ..SendingTries::default()
         });
     }
 
     fn note(&mut self, tries: SendingTries) {
         self.record.add(&tries);
         self.fresh.letters.extend(tries.letters);
+        self.fresh.pairs.extend(tries.pairs);
         self.fresh.groups.extend(tries.groups);
     }
 
     fn ask(&mut self, rng: &mut impl Rng) {
-        let count = match self.asking {
-            Asking::One(ch) => {
-                self.asked = vec![ch];
-                return;
-            }
-            Asking::Mixed => 1,
-            Asking::Groups => rng.usize_in(self.sizes.0, self.sizes.1),
-        };
-        // Not what was asked for last twice running, nor one character
-        // twice in a group, where the pool has enough of them: the hand
-        // is to change.
-        let mut lately = self.asked.last().copied();
-        self.asked.clear();
-        for _ in 0..count {
-            let ch = self.draw(lately, rng);
+        let before = std::mem::take(&mut self.asked);
+        if let Asking::One(ch) = self.asking {
             self.asked.push(ch);
-            lately = Some(ch);
+            return;
+        }
+        // Neither the last character nor the group twice running, where the
+        // pool has others: the hand is to change.
+        let last = before.last().copied().filter(|_| self.pool.len() > 1);
+        let round = self.round.clone();
+        self.put_together(last, rng);
+        while last.is_some() && self.asked == before {
+            self.round.clone_from(&round);
+            self.asked.clear();
+            self.put_together(last, rng);
         }
     }
 
+    /// Ask for a group that does not begin with `last`.
+    fn put_together(&mut self, last: Option<char>, rng: &mut impl Rng) {
+        let (from, to) = self.sizes();
+        let count = rng.usize_in(from, to);
+        let slipped = self.slipped(rng).filter(|_| count > 1);
+        let slipped_at = rng.usize_in(0, count.saturating_sub(2));
+        while self.asked.len() < count {
+            let free = |ch: &char| {
+                !self.asked.contains(ch) && !(self.asked.is_empty() && last == Some(*ch))
+            };
+            if let Some((from, to)) = slipped
+                && slipped_at == self.asked.len()
+                && free(&from)
+                && free(&to)
+            {
+                self.take(from);
+                self.take(to);
+            } else {
+                let ch = self.draw(last, rng);
+                self.take(ch);
+            }
+        }
+    }
+
+    /// Ask for `ch` next in the group, out of the round where it is still to
+    /// come in it.
+    fn take(&mut self, ch: char) {
+        if let Some(at) = self.round.iter().position(|each| *each == ch) {
+            self.round.swap_remove(at);
+        }
+        self.asked.push(ch);
+    }
+
+    /// A change from one character to the next for the group to hold, of
+    /// those that went badly lately: the worse, the likelier, and the more
+    /// often the more there are.
+    fn slipped(&self, rng: &mut impl Rng) -> Option<(char, char)> {
+        let (slips, how_badly): (Vec<(char, char)>, Vec<f64>) = (self.record.slips())
+            .into_iter()
+            .filter(|((from, to), _)| {
+                from != to && self.pool.contains(from) && self.pool.contains(to)
+            })
+            .unzip();
+        let count = slips.len() as f64;
+        if rng.f64() >= (count / (count + 1.0)).min(SLIPS_SHARE_MAX) {
+            return None;
+        }
+        let mut at = rng.f64() * how_badly.iter().sum::<f64>();
+        (slips.iter().zip(&how_badly))
+            .find(|(_, badly)| {
+                at -= **badly;
+                at <= 0.0
+            })
+            .map(|(slip, _)| *slip)
+    }
+
     /// The next character: one of those sent wrong lately about as often as
-    /// not, more often the more there are, and otherwise the next of the
-    /// round, in which each of the pool comes once.
-    fn draw(&mut self, lately: Option<char>, rng: &mut impl Rng) -> char {
-        let spare = self.pool.len() > self.asked.len();
-        let taken = |ch: char, asked: &[char]| {
-            self.pool.len() > 1 && lately == Some(ch) || spare && asked.contains(&ch)
-        };
+    /// not, more often the more there are, and otherwise one still to come of
+    /// the round; of either, the likelier the harder it is to send after the
+    /// one before it in the group. The first of a group is not `last`.
+    fn draw(&mut self, last: Option<char>, rng: &mut impl Rng) -> char {
+        let before = self.asked.last().copied();
+        let free = |ch: &char| !self.asked.contains(ch) && (before.is_some() || last != Some(*ch));
+        let harder = |ch: char| before.map_or(1.0, |before| flow::weight(before, ch));
         let (owed, weights): (Vec<char>, Vec<f64>) = (self.pool.iter())
-            .filter(|ch| !taken(**ch, &self.asked))
-            .map(|ch| (*ch, f64::from(self.record.owed(*ch))))
+            .filter(|ch| free(ch))
+            .map(|ch| (*ch, f64::from(self.record.owed(*ch)) * harder(*ch)))
             .filter(|(_, owed)| *owed > 0.0)
             .unzip();
         let count = owed.len() as f64;
@@ -413,16 +493,22 @@ impl Sending {
         {
             return ch;
         }
-        loop {
-            let next = self.round.iter().position(|ch| !taken(*ch, &self.asked));
-            if let Some(ch) = next.and_then(|at| self.round.remove(at)) {
-                return ch;
-            }
-            let mut round = self.pool.clone();
-            shuffle(&mut round, rng);
-            self.round.extend(round);
+        if !self.round.iter().any(free) {
+            self.round.extend(&self.pool);
         }
+        let to_come: Vec<char> = self.round.iter().copied().filter(free).collect();
+        let weights: Vec<f64> = to_come.iter().map(|ch| harder(*ch)).collect();
+        // The pool holds one that is free, as no group is longer than it.
+        weighted_random_pick(&to_come, &weights, rng).unwrap_or(self.pool[0])
     }
+}
+
+/// The pause between two characters sent right, one straight after the
+/// other, in dits as long as they were keyed with.
+fn pause_dits(before: (char, LetterSent), after: (char, LetterSent)) -> f64 {
+    let took = |(_, sent): (char, LetterSent)| sent.ended.saturating_sub(sent.began).max(1);
+    let dit_ms = (took(before) + took(after)) as f64 / (dits(&[before.0]) + dits(&[after.0]));
+    after.1.began.saturating_sub(before.1.ended) as f64 / dit_ms
 }
 
 /// What `keyed` reads as.
@@ -483,8 +569,23 @@ mod tests {
     fn practice(pool: &str, seed: u64) -> (Sending, SplitMix64) {
         let mut rng = SplitMix64::new(seed);
         let pool: Vec<char> = pool.chars().collect();
-        let practice = Sending::new(&pool, (3, 3), SendingRecord::default(), &mut rng);
+        let practice = Sending::new(&pool, SendingRecord::default(), &mut rng);
         (practice, rng)
+    }
+
+    /// A record of groups sent right until the longest are `reach` long.
+    fn grown(reach: usize) -> SendingRecord {
+        let mut record = SendingRecord::default();
+        while record.reach() < reach {
+            record.add(&SendingTries {
+                groups: vec![GroupTry {
+                    right: true,
+                    wpm: None,
+                }],
+                ..SendingTries::default()
+            });
+        }
+        record
     }
 
     /// Key `letter`, when does not matter.
@@ -505,8 +606,7 @@ mod tests {
 
     /// Groups, asked for as `text`.
     fn group(text: &str) -> Sending {
-        let (mut practice, mut rng) = practice(text, 1);
-        practice.ask_for(Asking::Groups, &mut rng);
+        let (mut practice, _) = practice(text, 1);
         practice.asked = text.chars().collect();
         practice.begin();
         practice
@@ -545,16 +645,29 @@ mod tests {
         assert!(practice.done());
     }
 
-    /// Send what is asked for, right, `count` times over: what was asked.
+    /// Send what is asked for, each of `wrong` in it as nothing the first
+    /// time, and all of it right after that.
+    fn send_missing(practice: &mut Sending, wrong: &str) {
+        let asked = practice.asked().to_vec();
+        if asked.iter().any(|ch| wrong.contains(*ch)) {
+            for ch in asked {
+                key(practice, Some(ch).filter(|ch| !wrong.contains(*ch)));
+            }
+            practice.over();
+        }
+        send(practice);
+    }
+
+    /// Send what is asked for, right, until `count` characters or more have
+    /// been: which, in turn.
     fn right(practice: &mut Sending, rng: &mut SplitMix64, count: usize) -> Vec<char> {
-        (0..count)
-            .map(|_| {
-                let asked = practice.asked()[0];
-                send(practice);
-                practice.next(rng);
-                asked
-            })
-            .collect()
+        let mut sent = Vec::new();
+        while sent.len() < count {
+            sent.extend(practice.asked());
+            send(practice);
+            practice.next(rng);
+        }
+        sent
     }
 
     fn times(asked: &[char], ch: char) -> usize {
@@ -563,25 +676,46 @@ mod tests {
 
     #[test]
     fn every_character_comes_as_often_as_another_and_never_twice_running() {
-        for seed in 0..200 {
-            let (mut practice, mut rng) = practice("KMURES", seed);
-            let asked = right(&mut practice, &mut rng, 60);
-            for ch in "KMURES".chars() {
-                assert!((9..=11).contains(&times(&asked, ch)), "seed {seed}: {ch}");
+        for (pool, seeds) in [("KMURES", 200), ("KMURESNAPTLWIJZFOYVGQHBCDX", 50)] {
+            for seed in 0..seeds {
+                let (mut practice, mut rng) = practice(pool, seed);
+                let asked = right(&mut practice, &mut rng, 10 * pool.len());
+                let counts = pool.chars().map(|ch| times(&asked, ch));
+                let (least, most) = (counts.clone().min(), counts.max());
+                let apart = most.expect("some") - least.expect("some");
+                // One that would come twice in a group is left for later.
+                assert!(apart <= 2, "seed {seed}: {least:?} to {most:?}");
+                assert!(
+                    asked.windows(2).all(|pair| pair[0] != pair[1]),
+                    "seed {seed}: {asked:?}"
+                );
             }
-            assert!(
-                asked.windows(2).all(|pair| pair[0] != pair[1]),
-                "seed {seed}: {asked:?}"
-            );
+        }
+    }
+
+    /// Nor is a group, however few there are to put one together from.
+    #[test]
+    fn no_group_comes_twice_running() {
+        for pool in ["KM", "KMU"] {
+            for seed in 0..50 {
+                let (mut practice, mut rng) = practice(pool, seed);
+                for turn in 0..50 {
+                    let before = practice.asked().to_vec();
+                    send_missing(&mut practice, if turn % 2 == 0 { "M" } else { "" });
+                    practice.next(&mut rng);
+                    assert_ne!(practice.asked(), before, "{pool} {seed}");
+                }
+            }
         }
     }
 
     #[test]
     fn one_character_alone_is_asked_for_again_and_again() {
-        let (mut practice, mut rng) = practice("K", 1);
+        let mut rng = SplitMix64::new(1);
+        let mut practice = Sending::new(&['K'], grown(5), &mut rng);
+        assert_eq!(practice.sizes(), (1, 1));
         assert_eq!(right(&mut practice, &mut rng, 4), ['K'; 4]);
-        practice.ask_for(Asking::Groups, &mut rng);
-        assert_eq!(practice.asked(), ['K'; 3]);
+        assert_eq!(practice.asked(), ['K']);
     }
 
     /// What was keyed is said, and the character stays until it is right:
@@ -590,6 +724,7 @@ mod tests {
     fn a_character_stays_until_it_is_sent_right() {
         let (mut practice, mut rng) = practice("KM", 1);
         practice.asked = vec!['K'];
+        practice.begin();
         assert_eq!(practice.went(), None);
         key(&mut practice, None);
         assert_eq!(practice.went(), Some(Went::Wrong));
@@ -606,12 +741,12 @@ mod tests {
         assert_eq!(judged(&mut practice), ("K*".into(), vec![]));
         practice.next(&mut rng);
         assert_eq!((practice.went(), practice.again()), (None, false));
-        assert_eq!(practice.asked(), ['M']);
+        assert_eq!(practice.asked()[0], 'M');
     }
 
-    /// One sent wrong comes about every third time until it has been sent
-    /// right three times running, however long the pool, and then no more
-    /// often than the rest.
+    /// One sent wrong is in about two groups of three until it has been sent
+    /// right three times running, however long the pool, and then comes no
+    /// more often than the rest.
     #[test]
     fn a_character_sent_wrong_comes_more_often_until_it_goes_right() {
         let mut waits = Vec::new();
@@ -619,12 +754,11 @@ mod tests {
             let pool = "KMURESNAPTLWI.JZ=FOY,VG5/Q92H38B?47C1D60X";
             let (mut practice, mut rng) = practice(pool, seed);
             let missed = practice.asked()[0];
-            key(&mut practice, None);
-            send(&mut practice);
+            send_missing(&mut practice, &missed.to_string());
             practice.next(&mut rng);
             for _ in 0..RIGHT_AGAIN {
                 let mut wait = 1;
-                while practice.asked() != [missed] {
+                while !practice.asked().contains(&missed) {
                     right(&mut practice, &mut rng, 1);
                     wait += 1;
                 }
@@ -632,12 +766,13 @@ mod tests {
                 waits.push(wait);
             }
             assert_eq!(practice.record().owed(missed), 0, "seed {seed}");
-            // Five rounds of the 41.
+            // The rest of a round, and five of the 41.
+            right(&mut practice, &mut rng, 41);
             let later = times(&right(&mut practice, &mut rng, 205), missed);
-            assert!((4..=6).contains(&later), "seed {seed}: {later}");
+            assert!((3..=7).contains(&later), "seed {seed}: {later}");
         }
         let mean = f64::from(waits.iter().sum::<i32>()) / waits.len() as f64;
-        assert!((2.5..3.5).contains(&mean), "every {mean} on average");
+        assert!((1.2..1.9).contains(&mean), "every {mean} on average");
     }
 
     /// Wrong again, it starts over; and several take most of the turns
@@ -647,17 +782,14 @@ mod tests {
         for seed in 0..100 {
             let (mut practice, mut rng) = practice("KMURESNAPTLW", seed);
             let mut asked = Vec::new();
-            for _ in 0..200 {
-                let now = practice.asked()[0];
-                asked.push(now);
-                if "KMURES".contains(now) {
-                    key(&mut practice, None);
-                }
-                send(&mut practice);
+            for _ in 0..120 {
+                asked.extend(practice.asked());
+                send_missing(&mut practice, "KMURES");
                 practice.next(&mut rng);
             }
             let wrong = asked.iter().filter(|ch| "KMURES".contains(**ch)).count();
-            assert!((130..=190).contains(&wrong), "seed {seed}: {wrong} of 200");
+            let share = wrong as f64 / asked.len() as f64;
+            assert!((0.6..0.95).contains(&share), "seed {seed}: {share}");
             for ch in "NAPTLW".chars() {
                 assert!(times(&asked, ch) >= 2, "seed {seed}: {ch}");
             }
@@ -665,18 +797,20 @@ mod tests {
         }
     }
 
-    /// A group is as long as asked for, no character twice in it, and right
-    /// once the last of it is.
+    /// A group is no longer than the groups have got, no character twice in
+    /// it, and right once the last of it is.
     #[test]
     fn a_group_is_sent_character_by_character() {
         let mut rng = SplitMix64::new(5);
-        let pool: Vec<char> = "KMURES".chars().collect();
-        let mut practice = Sending::new(&pool, (2, 5), SendingRecord::default(), &mut rng);
-        practice.ask_for(Asking::Groups, &mut rng);
+        let pool: Vec<char> = "KMURESN".chars().collect();
+        let mut practice = Sending::new(&pool, grown(5), &mut rng);
+        practice.next(&mut rng);
         let mut sizes = BTreeSet::new();
         for _ in 0..200 {
+            let (from, to) = practice.sizes();
             let group = practice.asked().to_vec();
             sizes.insert(group.len());
+            assert!((from..=to).contains(&group.len()));
             let distinct: BTreeSet<char> = group.iter().copied().collect();
             assert_eq!(distinct.len(), group.len(), "{group:?}");
             for ch in &group {
@@ -687,11 +821,45 @@ mod tests {
             assert!(practice.done());
             practice.next(&mut rng);
         }
-        assert_eq!(sizes, BTreeSet::from([2, 3, 4, 5]));
-        // One character is no group, whatever a session's groups are.
-        let mut practice = Sending::new(&pool, (1, 1), SendingRecord::default(), &mut rng);
-        practice.ask_for(Asking::Groups, &mut rng);
-        assert_eq!(practice.asked().len(), 2);
+        // No longer than the pool, however long they have got.
+        assert_eq!(practice.record().reach(), 8);
+        assert_eq!(practice.sizes(), (4, 7));
+        assert_eq!(sizes, BTreeSet::from([3, 4, 5, 6, 7]));
+    }
+
+    /// They begin with one and two characters, get longer by one with every
+    /// three right running, and shorter by one with each gone wrong. A
+    /// character by itself is no group, and changes nothing.
+    #[test]
+    fn groups_get_longer_as_they_go_right_and_shorter_as_they_do_not() {
+        let (mut practice, mut rng) = practice("KMURESNAPTLW", 3);
+        assert_eq!(practice.sizes(), (1, 2));
+        let group = |practice: &mut Sending, rng: &mut SplitMix64| {
+            while practice.asked().len() == 1 {
+                let sizes = practice.sizes();
+                send(practice);
+                assert_eq!(practice.sizes(), sizes);
+                practice.next(rng);
+            }
+        };
+        let mut longest = Vec::new();
+        for _ in 0..9 {
+            group(&mut practice, &mut rng);
+            send(&mut practice);
+            practice.next(&mut rng);
+            longest.push(practice.sizes().1);
+        }
+        assert_eq!(longest, [2, 2, 3, 3, 3, 4, 4, 4, 5]);
+        for longest in [4, 3, 2, 2] {
+            group(&mut practice, &mut rng);
+            // Right the second time does not count.
+            send_missing(&mut practice, "KMURESNAPTLW");
+            practice.next(&mut rng);
+            assert_eq!(practice.sizes().1, longest);
+        }
+        practice.ask_for(Asking::One('K'), &mut rng);
+        key(&mut practice, None);
+        assert_eq!(practice.sizes(), (1, 2));
     }
 
     /// A group gone wrong is keyed on to its end, and only then over: each
@@ -776,6 +944,102 @@ mod tests {
         assert!((wpm - 1_200.0 * 19.0 / 2_400.0).abs() < 1e-9, "{wpm}");
     }
 
+    /// How the change to each from the one before went is noted with it: the
+    /// pause, or that it went wrong. One after a character gone wrong says
+    /// nothing, and so does a try after the first.
+    #[test]
+    fn how_a_change_went_is_noted() {
+        // Each as long as it is at 20 WPM, with a pause this many dits long
+        // before it.
+        let key_with = |practice: &mut Sending, keyed: &[(char, u64)]| {
+            let mut now = 0;
+            for (ch, pause) in keyed {
+                let began = now + pause * 60;
+                now = began + dits(&[*ch]) as u64 * 60;
+                practice.keyed(LetterSent {
+                    letter: Some(*ch),
+                    began,
+                    ended: now,
+                });
+            }
+        };
+        let noted = |practice: &mut Sending| {
+            (practice.take_fresh().pairs.iter())
+                .map(|each| (each.from, each.to, each.pause.map(f64::round)))
+                .collect::<Vec<_>>()
+        };
+        let mut practice = group("MESK");
+        key_with(&mut practice, &[('M', 9), ('E', 3), ('S', 7), ('K', 4)]);
+        assert!(practice.done());
+        let all = [('M', 'E', 3.0), ('E', 'S', 7.0), ('S', 'K', 4.0)];
+        assert_eq!(
+            noted(&mut practice),
+            all.map(|(from, to, pause)| (from, to, Some(pause)))
+        );
+        // S wrong: so was the change to it, and none is known from it.
+        let mut practice = group("MESK");
+        key_with(&mut practice, &[('M', 3), ('E', 3), ('I', 3), ('K', 3)]);
+        practice.over();
+        let first = [('M', 'E', Some(3.0)), ('E', 'S', None)];
+        assert_eq!(noted(&mut practice), first);
+        key_with(&mut practice, &[('M', 3), ('E', 3), ('S', 3), ('K', 3)]);
+        assert!(practice.done() && noted(&mut practice).is_empty());
+        // One too many before E, and S left out.
+        let mut practice = group("MESK");
+        let keyed = ['M', 'T', 'E', 'S', 'K'].map(|ch| (ch, 3));
+        key_with(&mut practice, &keyed);
+        practice.over();
+        let rest = [('E', 'S', Some(3.0)), ('S', 'K', Some(3.0))];
+        assert_eq!(
+            noted(&mut practice),
+            [&[('M', 'E', None)][..], &rest].concat()
+        );
+        let mut practice = group("MESK");
+        key_with(&mut practice, &['M', 'E', 'K'].map(|ch| (ch, 3)));
+        practice.over();
+        assert_eq!(noted(&mut practice), first);
+        // Of a try given up, what it did not get to is left for the next.
+        let mut practice = group("MESK");
+        key_with(&mut practice, &[('M', 3), ('I', 3)]);
+        practice.over();
+        assert_eq!(noted(&mut practice), [('M', 'E', None)]);
+        key_with(&mut practice, &[('M', 3), ('E', 3), ('S', 5), ('K', 3)]);
+        let rest = [('E', 'S', Some(5.0)), ('S', 'K', Some(3.0))];
+        assert_eq!(noted(&mut practice), rest);
+    }
+
+    /// The characters of a group come in an order that is hard on the hand
+    /// about twice as often as they would by chance.
+    #[test]
+    fn groups_are_harder_than_chance() {
+        let pool = sendable_characters();
+        let mut every: Vec<f64> = (pool.iter())
+            .flat_map(|from| pool.iter().map(move |to| (from, to)))
+            .filter(|(from, to)| from != to)
+            .map(|(from, to)| flow::strain(*from, *to))
+            .collect();
+        every.sort_by(f64::total_cmp);
+        let hard = every[every.len() * 3 / 4];
+        let share = |of: &[f64]| {
+            of.iter().filter(|strain| **strain >= hard).count() as f64 / of.len() as f64
+        };
+        let mut rng = SplitMix64::new(7);
+        let mut practice = Sending::new(&pool, grown(5), &mut rng);
+        let mut met = BTreeSet::new();
+        let mut asked = Vec::new();
+        for _ in 0..4_000 {
+            practice.next(&mut rng);
+            for pair in practice.asked().windows(2) {
+                asked.push(flow::strain(pair[0], pair[1]));
+                met.insert((pair[0], pair[1]));
+            }
+        }
+        let (by_chance, now) = (share(&every), share(&asked));
+        assert!((0.25..0.32).contains(&by_chance), "{by_chance}");
+        assert!((0.5..0.62).contains(&now), "{now}");
+        assert!(met.len() * 10 > every.len() * 9, "{} met", met.len());
+    }
+
     /// A practice begun anew asks for what went wrong the last time.
     #[test]
     fn what_went_wrong_before_comes_more_often() {
@@ -785,29 +1049,73 @@ mod tests {
                 asked: 'Q',
                 keyed: 'Y',
             }],
-            groups: Vec::new(),
+            ..SendingTries::default()
         });
         let first = (0..200).filter(|seed| {
             let mut rng = SplitMix64::new(*seed);
-            let practice = Sending::new(LCWO_SEQUENCE, (2, 3), record.clone(), &mut rng);
-            practice.asked() == ['Q']
+            let practice = Sending::new(LCWO_SEQUENCE, record.clone(), &mut rng);
+            practice.asked()[0] == 'Q'
         });
-        assert!((80..=125).contains(&first.count()));
+        assert!((75..=125).contains(&first.count()));
     }
 
-    /// What is owed is asked for in groups too, and counts there.
+    /// The longer the groups, the more of them hold what is owed.
     #[test]
     fn what_went_wrong_comes_more_often_in_groups() {
         let mut with = 0;
         for seed in 0..200 {
-            let (mut practice, mut rng) = practice("KMURESNAPTLWI", seed);
+            let mut rng = SplitMix64::new(seed);
+            let pool: Vec<char> = "KMURESNAPTLWI".chars().collect();
+            let mut practice = Sending::new(&pool, grown(5), &mut rng);
             practice.ask_for(Asking::One('K'), &mut rng);
             key(&mut practice, None);
             practice.ask_for(Asking::Groups, &mut rng);
             with += usize::from(practice.asked().contains(&'K'));
         }
-        // Three of thirteen, 46 of 200, were it as likely as the rest.
-        assert!((150..=190).contains(&with), "{with} of 200");
+        // Four of thirteen, 62 of 200, were it as likely as the rest.
+        assert!((160..=200).contains(&with), "{with} of 200");
+    }
+
+    /// A change that went wrong is in about every other group until it has
+    /// gone right twice running, and then as seldom as any.
+    #[test]
+    fn a_change_that_went_wrong_comes_more_often_until_it_goes_right() {
+        let holds = |group: &[char]| group.windows(2).any(|pair| pair == ['K', 'M']);
+        let tried = |pause| SendingTries {
+            pairs: vec![PairTry {
+                from: 'K',
+                to: 'M',
+                pause,
+            }],
+            ..SendingTries::default()
+        };
+        let count = |record: &SendingRecord| {
+            let mut rng = SplitMix64::new(11);
+            let mut practice = Sending::new(LCWO_SEQUENCE, record.clone(), &mut rng);
+            let mut with = 0;
+            for _ in 0..400 {
+                practice.next(&mut rng);
+                with += usize::from(holds(practice.asked()));
+            }
+            with
+        };
+        let mut record = grown(5);
+        assert!(count(&record) < 12);
+        record.add(&tried(None));
+        let wrong = count(&record);
+        assert!((160..=240).contains(&wrong), "{wrong} of 400");
+        record.add(&tried(Some(3.0)));
+        assert!(count(&record) > 160);
+        record.add(&tried(Some(3.0)));
+        assert!(count(&record) < 12);
+        // Of a pool that has not both, it is not asked for.
+        record.add(&tried(None));
+        let mut rng = SplitMix64::new(1);
+        let mut practice = Sending::new(&['K', 'U', 'R'], record, &mut rng);
+        for _ in 0..50 {
+            practice.next(&mut rng);
+            assert!(!practice.asked().contains(&'M'));
+        }
     }
 
     /// A group sent at the key's speed with the pauses Morse has went at
@@ -815,9 +1123,7 @@ mod tests {
     #[test]
     fn a_group_says_how_fast_it_went_with_its_pauses() {
         let sent = |pause_dits: u64| {
-            let mut rng = SplitMix64::new(1);
-            let mut practice = Sending::new(&['T'], (2, 2), SendingRecord::default(), &mut rng);
-            practice.ask_for(Asking::Groups, &mut rng);
+            let mut practice = group("TT");
             // Two dahs, 180 ms each at 20 WPM.
             for at in [1_000, 1_000 + 180 + pause_dits * 60] {
                 practice.keyed(LetterSent {
@@ -860,10 +1166,9 @@ mod tests {
         practice.ask_for(Asking::One('K'), &mut rng);
         key(&mut practice, None);
         practice.set_pool(&['K', 'M', 'U'], &mut rng);
-        assert_eq!(practice.asking(), Asking::Mixed);
+        assert_eq!(practice.asking(), Asking::Groups);
         assert_eq!(practice.pool(), ['K', 'M', 'U']);
         assert_eq!(practice.record().owed('K'), RIGHT_AGAIN);
-        practice.ask_for(Asking::Groups, &mut rng);
         practice.set_pool(&['M', 'U'], &mut rng);
         assert_eq!(practice.asking(), Asking::Groups);
         assert!(!practice.asked().contains(&'K'));
@@ -874,12 +1179,7 @@ mod tests {
         let (practice, _) = practice("", 1);
         assert_eq!(practice.pool(), LCWO_SEQUENCE);
         let mut rng = SplitMix64::new(1);
-        let doubled = Sending::new(
-            &['K', 'K', ' ', 'M'],
-            (2, 3),
-            SendingRecord::default(),
-            &mut rng,
-        );
+        let doubled = Sending::new(&['K', 'K', ' ', 'M'], SendingRecord::default(), &mut rng);
         assert_eq!(doubled.pool(), ['K', 'M']);
     }
 

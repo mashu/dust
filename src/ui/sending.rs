@@ -1,7 +1,7 @@
-//! The sending practice's screen, and the way in to it: a character or a
-//! group asked for at a time, and what was keyed shown with it. A character
-//! is shown with how it is sent; a group is for the hand that knows, and
-//! shows it only of one that went wrong. How sending has gone is on Stats
+//! The sending practice's screen, and the way in to it: a group asked for at
+//! a time, of one character or more, and what was keyed shown with it. A
+//! character by itself is shown with how it is sent; a longer group is for
+//! the hand that knows, and shows it only of one that went wrong. How sending has gone is on Stats
 //! ([`SendingProgress`]) and the paddles are set on Settings, each a press
 //! away and back.
 
@@ -32,7 +32,7 @@ pub fn SendingCard(on_sending: EventHandler<()>) -> Element {
             CardHead {
                 icon: IconName::Signal,
                 title: "Practise sending",
-                note: "Key characters or whole groups, and see how they came out.",
+                note: "Key groups that get longer as you send them right.",
                 button {
                     id: control_id("btn", "practise sending"),
                     class: "btn btn-secondary btn-sm",
@@ -86,14 +86,9 @@ pub fn SendingRoute() -> Element {
     let mut rng = use_hook(|| CopyValue::new(SplitMix64::new(seed_rng())));
     let mut practice = use_signal(move || {
         keys.clear_elements();
-        // Groups as long as a session's are.
-        let sizes = {
-            let curriculum = &ctx.settings.peek().curriculum;
-            (curriculum.min_group_size, curriculum.max_group_size)
-        };
         let SendingChoice { every, asking } = *choice.peek();
         let mut rng = rng.write();
-        let mut practice = Sending::new(&pool(ctx, every), sizes, kept(ctx), &mut *rng);
+        let mut practice = Sending::new(&pool(ctx, every), kept(ctx), &mut *rng);
         practice.ask_for(asking, &mut *rng);
         practice
     });
@@ -215,6 +210,16 @@ fn went_wrong(wrong: &[Compared], size: usize) -> String {
     }
 }
 
+/// What is asked for, under the page's title: how long the groups are now,
+/// where they can be any longer than one.
+fn asks_for(practice: &Sending) -> String {
+    match (practice.asking(), practice.sizes()) {
+        (Asking::One(ch), _) => format!("Only {ch}, over and over."),
+        (Asking::Groups, (_, 1)) => "Read back as you key it.".to_string(),
+        (Asking::Groups, (from, to)) => format!("Groups of {from} to {to} for now."),
+    }
+}
+
 /// What to do, or how it went, in one line under what is asked for. `went`
 /// is how, as the screen shows it: none while it is being keyed.
 fn says(practice: &Sending, went: Option<Went>, wrong: &[Compared], wpm: f64) -> String {
@@ -324,7 +329,7 @@ pub fn SendingView(
             header { class: "row-between",
                 div {
                     h2 { class: "page-title", "Practise sending" }
-                    p { class: "page-sub", "Read back as you key it." }
+                    p { id: "sending-asks-for", class: "page-sub", {asks_for(&practice)} }
                 }
                 button {
                     id: control_id("btn", "sending back"),
@@ -349,15 +354,12 @@ pub fn SendingView(
                 }
             }
             div { class: "chip-strip", role: "group", aria_label: "What to send",
-                for (label, each) in [("Mixed", Asking::Mixed), ("Groups", Asking::Groups)] {
-                    button {
-                        key: "{label}",
-                        id: control_id("btn", label),
-                        class: "{chip(asking == each)} word-chip",
-                        "aria-pressed": if asking == each { "true" } else { "false" },
-                        onclick: move |_| on_ask.call(each),
-                        "{label}"
-                    }
+                button {
+                    id: control_id("btn", "groups"),
+                    class: "{chip(asking == Asking::Groups)} word-chip",
+                    "aria-pressed": if asking == Asking::Groups { "true" } else { "false" },
+                    onclick: move |_| on_ask.call(Asking::Groups),
+                    "Groups"
                 }
                 for ch in practice.pool().iter().copied() {
                     button {
@@ -450,7 +452,7 @@ mod tests {
     use crate::midi::fake;
     use crate::persist::Store;
     use crate::testing::{Ui, run};
-    use cw_core::TrainingSettings;
+    use cw_core::{GroupTry, SendingTries, TrainingSettings};
     use std::rc::Rc;
 
     /// 20 WPM: a dit is 60 ms.
@@ -493,6 +495,20 @@ mod tests {
         held(ui, "data-asked").chars().collect()
     }
 
+    /// Skip what is asked for until it is `count` characters.
+    fn skip_to(ui: &mut Ui, count: usize) {
+        while asked_group(ui).len() != count {
+            ui.click("btn-skip");
+        }
+    }
+
+    /// Key all that is asked for, right.
+    async fn key_asked(ui: &mut Ui) {
+        for ch in asked_group(ui) {
+            key(ui, morse_for(ch).expect("a pattern")).await;
+        }
+    }
+
     /// The letters keyed for a group, as they show under it.
     fn keyed(ui: &Ui) -> Vec<char> {
         let html = ui.html();
@@ -526,6 +542,7 @@ mod tests {
     fn a_character_sent_right_brings_the_next() {
         run(|| async {
             let (mut ui, _recorder) = practising(settings()).await;
+            skip_to(&mut ui, 1);
             let first = asked(&ui);
             let pattern = morse_for(first).expect("a pattern");
             assert!(ui.has(&spoken(pattern)), "shown how: {}", ui.html());
@@ -616,10 +633,12 @@ mod tests {
             ui.click("chip-e");
             key(&mut ui, ".").await;
             assert!(ui.has("Right."));
-            ui.click("btn-mixed");
-            let now = asked(&ui);
+            ui.click("btn-groups");
+            let now = asked_group(&ui);
             ui.advance(PAUSE_MS + 50).await;
-            assert_eq!(asked(&ui), now);
+            assert_eq!(asked_group(&ui), now);
+            skip_to(&mut ui, 1);
+            let now = asked(&ui);
             ui.click("btn-skip");
             assert_ne!(asked(&ui), now);
         });
@@ -632,7 +651,7 @@ mod tests {
             let (mut ui, recorder) = practising(settings()).await;
             ui.click("btn-hear-it");
             ui.advance(20).await;
-            let sent = Call::Start(asked(&ui).to_string());
+            let sent = Call::Start(asked_group(&ui).into_iter().collect());
             assert!(recorder.calls.borrow().contains(&sent));
             assert!(ui.with_app(|ctx| ctx.preview.peek().is_letters()));
             fake::send(&[0x90, 1, 127]);
@@ -643,18 +662,17 @@ mod tests {
         });
     }
 
-    /// Groups as long as a session's, in groups of three here, each letter
-    /// shown as it is keyed; and how fast it went, once it is right: the
-    /// key's own speed without a break, and less with one.
+    /// A group, of three here, has each letter shown as it is keyed; and how
+    /// fast it went, once it is right: the key's own speed without a break,
+    /// and less with one.
     #[test]
     fn a_group_says_how_fast_it_went() {
         run(|| async {
             let mut settings = settings();
             settings.curriculum.level = 10;
-            settings.curriculum.min_group_size = 3;
-            settings.curriculum.max_group_size = 3;
             let (mut ui, _recorder) = practising(settings).await;
-            ui.click("btn-groups");
+            grow_to(&mut ui, 3);
+            skip_to(&mut ui, 3);
             let group = asked_group(&ui);
             assert_eq!(group.len(), 3, "{group:?}");
             assert!(ui.has("Send it on your paddle."));
@@ -682,13 +700,56 @@ mod tests {
         });
     }
 
-    /// Groups of two, one of them asked for.
+    /// Keep a record of groups sent right until the longest are `count`, and
+    /// come back to the practice with it.
+    fn grow_to(ui: &mut Ui, count: usize) {
+        let mut record = SendingRecord::default();
+        while record.reach() < count {
+            let group = GroupTry {
+                right: true,
+                wpm: None,
+            };
+            record.add(&SendingTries {
+                groups: vec![group],
+                ..SendingTries::default()
+            });
+        }
+        ui.store.save_sending(&record.written());
+        ui.click("btn-sending-back");
+        ui.click("btn-practise-sending");
+    }
+
+    /// The one practice says how long its groups are, and they get longer as
+    /// they are sent right, also the next time it is opened.
+    #[test]
+    fn groups_get_longer_as_they_are_sent_right() {
+        run(|| async {
+            let mut settings = settings();
+            settings.curriculum.level = 10;
+            let (mut ui, _recorder) = practising(settings).await;
+            assert!(!ui.has("btn-mixed"), "{}", ui.html());
+            assert!(ui.has("Groups of 1 to 2 for now."));
+            for _ in 0..3 {
+                skip_to(&mut ui, 2);
+                key_asked(&mut ui).await;
+                assert!(ui.has("Right, at "), "{}", ui.html());
+                ui.advance(PAUSE_MS + 50).await;
+            }
+            assert!(ui.has("Groups of 2 to 3 for now."), "{}", ui.html());
+            ui.click("btn-sending-back");
+            ui.click("btn-practise-sending");
+            assert!(ui.has("Groups of 2 to 3 for now."), "{}", ui.html());
+            ui.click("chip-k");
+            assert!(ui.has("Only K, over and over."), "{}", ui.html());
+            ui.click("btn-groups");
+            assert!(ui.has("Groups of 2 to 3 for now."), "{}", ui.html());
+        });
+    }
+
+    /// A group of two asked for.
     async fn practising_pairs() -> (Ui, [char; 2]) {
-        let mut settings = settings();
-        settings.curriculum.min_group_size = 2;
-        settings.curriculum.max_group_size = 2;
-        let (mut ui, _recorder) = practising(settings).await;
-        ui.click("btn-groups");
+        let (mut ui, _recorder) = practising(settings()).await;
+        skip_to(&mut ui, 2);
         let pair = asked_group(&ui).try_into().expect("a pair");
         (ui, pair)
     }
@@ -765,7 +826,6 @@ mod tests {
             shown(&ui);
             ui.click("btn-back-to-sending");
             assert_eq!(ui.screen(), "sending");
-            assert_eq!(asked_group(&ui).len(), 2, "groups still: {}", ui.html());
             assert!(ui.has("How you send · 50%"), "{}", ui.html());
             // Stats opened for itself leads back nowhere.
             ui.click("nav-stats");
@@ -807,8 +867,8 @@ mod tests {
             let (mut ui, _recorder) = practising(settings()).await;
             let elsewhere = r#"{"letters":{"Q":{"tries":4,"right":1,"lately":"YYQY"}}}"#;
             ui.store.save_sending(elsewhere);
-            let pattern = morse_for(asked(&ui)).expect("a pattern");
-            key(&mut ui, pattern).await;
+            skip_to(&mut ui, 1);
+            key_asked(&mut ui).await;
             let kept = SendingRecord::read(&ui.store.load_sending().expect("kept"));
             assert_eq!(kept.letters().len(), 2);
             assert_eq!(kept.came_out('Q'), Some(('Y', 3)));
@@ -849,8 +909,9 @@ mod tests {
             ui.commit("number-pause-in-sending-practice", "2");
             ui.click("btn-back-to-sending");
             assert_eq!(ui.stored_settings().await.playback.sending_pause_sec, 2.0);
+            skip_to(&mut ui, 1);
             let first = asked(&ui);
-            key(&mut ui, morse_for(first).expect("a pattern")).await;
+            key_asked(&mut ui).await;
             ui.advance(1_700).await;
             assert_eq!(asked(&ui), first, "still up");
             ui.advance(300).await;
@@ -859,8 +920,9 @@ mod tests {
             ui.click("btn-paddle-settings");
             ui.commit("number-pause-in-sending-practice", "0");
             ui.click("btn-back-to-sending");
+            skip_to(&mut ui, 1);
             let second = asked(&ui);
-            key(&mut ui, morse_for(second).expect("a pattern")).await;
+            key_asked(&mut ui).await;
             assert_ne!(asked(&ui), second, "at once");
         });
     }
@@ -890,16 +952,17 @@ mod tests {
     fn a_paddle_held_in_the_pause_does_not_hold_up_the_next() {
         run(|| async {
             let (mut ui, _recorder) = practising(settings()).await;
+            skip_to(&mut ui, 1);
             let first = asked(&ui);
-            key(&mut ui, morse_for(first).expect("a pattern")).await;
+            key_asked(&mut ui).await;
             assert!(ui.has("Right."));
             fake::send(&[0x90, 2, 127]);
             ui.advance(PAUSE_MS + 50).await;
             assert_ne!(asked(&ui), first);
             fake::send(&[0x80, 2, 0]);
             ui.advance(10 * DIT_MS).await;
-            let second = asked(&ui);
-            key(&mut ui, morse_for(second).expect("a pattern")).await;
+            skip_to(&mut ui, 1);
+            key_asked(&mut ui).await;
             assert!(ui.has("Right."), "{}", ui.html());
         });
     }
@@ -910,8 +973,7 @@ mod tests {
     fn leaving_keeps_nothing() {
         run(|| async {
             let (mut ui, _recorder) = practising(settings()).await;
-            let pattern = morse_for(asked(&ui)).expect("a pattern");
-            key(&mut ui, pattern).await;
+            key_asked(&mut ui).await;
             ui.click("btn-sending-back");
             assert_eq!(ui.screen(), "home");
             assert!(ui.store.load_sessions().is_empty());

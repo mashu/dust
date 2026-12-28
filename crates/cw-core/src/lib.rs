@@ -120,7 +120,7 @@ pub use recognition::{
 pub use rng::{Rng, SplitMix64};
 pub use sampling::{CharSamplingState, Sampler, SamplerPrior, generate_training_group};
 pub use sending::{
-    Asking, Compared, GroupTry, GroupsSent, LEFT_OUT, LetterTry, Sending, SendingRecord,
+    Asking, Compared, GroupTry, GroupsSent, LEFT_OUT, LetterTry, PairTry, Sending, SendingRecord,
     SendingTries, UNREADABLE, Went, sendable_characters, sending_settings,
 };
 pub use sequences::{PresetId, SEQUENCE_PRESETS, SequenceChoice, SequencePreset};
