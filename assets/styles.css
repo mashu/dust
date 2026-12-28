@@ -3167,7 +3167,7 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
 /* What is keyed, under what is asked for: its place kept from the start, so
    nothing moves as the first element comes, and room for more elements than
    any character has. */
-.sending-stage { min-height: 16.4rem; }
+.sending-stage { min-height: 17rem; }
 .sending-keyed { width: 100%; }
 .sending-keyed .listen-morse { flex-wrap: wrap; margin: 0.9rem 0 0; min-height: 10px; }
 .sending-keyed .listen-morse i { background: var(--ink-dim); }
@@ -3396,6 +3396,7 @@ h1, h2, h3, .page-title, .kpi .value, .fold-head .card-title {
   /* A lesson fits it above the nav, down to Hear again and Next. */
   .lesson { gap: 0.6rem; }
   .lesson-stage { min-height: 11.6rem; padding: 0.6rem 1rem; }
+  .sending-stage { min-height: 14rem; }
   .lesson-stage .listen-glyph { font-size: 3.4rem; }
   .lesson-stage .listen-morse { margin: 0.6rem 0 0.5rem; }
   .lesson-key { min-height: 3.4rem; }

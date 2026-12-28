@@ -403,7 +403,7 @@ impl AppCtx {
                 aside: Signal::new(None),
                 sending: Signal::new(SendingChoice {
                     every: false,
-                    asking: Asking::Mixed,
+                    asking: Asking::Groups,
                 }),
                 toasts: Toasts::new(),
                 preview: Signal::new(Preview::Idle),
